@@ -1,16 +1,51 @@
-"""Placeholder validation functions for Excel data models."""
+"""Validation functions for Excel data models."""
 
+import re
 from typing import Any
 
 import pandas as pd
 
 
 ValidationResult = list[dict[str, Any]]
+SNAKE_CASE_PATTERN = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")
+NAMING_COLUMNS = {
+    "table_name": ("table_name", "Table Name", "Table Name - PT"),
+    "field_name": ("field_name", "Field Name"),
+    "module": ("module", "Module"),
+}
 
 
 def validate_naming_convention(data: pd.DataFrame) -> ValidationResult:
     """Validate table and field names against the project naming conventions."""
-    return []
+    errors: ValidationResult = []
+
+    for result_column, source_columns in NAMING_COLUMNS.items():
+        matching_columns = [column for column in source_columns if column in data.columns]
+        for column in matching_columns:
+            for row_index, value in data[column].items():
+                is_empty = pd.isna(value) or (isinstance(value, str) and not value.strip())
+                if is_empty:
+                    errors.append(
+                        {
+                            "row": row_index,
+                            "column": result_column,
+                            "value": None,
+                            "severity": "error",
+                            "message": f"{result_column} is required and must use snake_case",
+                        }
+                    )
+                elif not isinstance(value, str) or not SNAKE_CASE_PATTERN.fullmatch(value):
+                    errors.append(
+                        {
+                            "row": row_index,
+                            "column": result_column,
+                            "value": value,
+                            "severity": "error",
+                            "message": f"{result_column} must use lowercase snake_case",
+                        }
+                    )
+
+    return errors
 
 
 def validate_domain(data: pd.DataFrame) -> ValidationResult:
