@@ -71,7 +71,9 @@ print(errors)
 ```
 
 Each reported issue includes the row index, affected column, invalid value,
-severity, and a descriptive message. Empty values are reported as errors.
+severity, and a descriptive message. Empty values are skipped by this rule;
+required-field checks belong to the `constraints` worksheet and the future
+completeness validator.
 
 ## Validation Rule: Domain / Module
 
@@ -87,8 +89,9 @@ The current approved reference values are:
 - Modules: `sales_data`, `product_catalog`, `operations_data`, `finance_data`
 
 These lists are placeholders until the authoritative client reference lists are
-provided. Empty values are reported as required-field errors. Values outside
-the lists are reported as unapproved errors.
+provided. Empty values are skipped by this rule. Required-field checks belong to
+the `constraints` worksheet and the future completeness validator. Values
+outside the lists are reported as unapproved errors.
 
 Example valid row:
 

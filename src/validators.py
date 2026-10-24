@@ -53,15 +53,7 @@ def validate_naming_convention(data: pd.DataFrame) -> ValidationResult:
             for row_index, value in data[column].items():
                 is_empty = pd.isna(value) or (isinstance(value, str) and not value.strip())
                 if is_empty:
-                    errors.append(
-                        {
-                            "row": row_index,
-                            "column": result_column,
-                            "value": None,
-                            "severity": "error",
-                            "message": f"{result_column} is required and must use snake_case",
-                        }
-                    )
+                    continue
                 elif not isinstance(value, str) or (
                     result_column == "table_name"
                     and not _is_valid_table_name(value)
@@ -95,15 +87,7 @@ def validate_domain(data: pd.DataFrame) -> ValidationResult:
             for row_index, value in data[column].items():
                 is_empty = pd.isna(value) or (isinstance(value, str) and not value.strip())
                 if is_empty:
-                    errors.append(
-                        {
-                            "row": row_index,
-                            "column": result_column,
-                            "value": None,
-                            "severity": "error",
-                            "message": f"{result_column} is required",
-                        }
-                    )
+                    continue
                 elif value not in approved_values:
                     errors.append(
                         {

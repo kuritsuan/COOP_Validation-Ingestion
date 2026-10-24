@@ -87,7 +87,7 @@ def test_validate_naming_convention_accepts_qualified_table_names():
     assert validate_naming_convention(data) == []
 
 
-def test_validate_naming_convention_reports_empty_values():
+def test_validate_naming_convention_ignores_empty_values_for_constraints_rule():
     data = pd.DataFrame(
         {
             "table_name": [None],
@@ -96,29 +96,7 @@ def test_validate_naming_convention_reports_empty_values():
         }
     )
 
-    assert validate_naming_convention(data) == [
-        {
-            "row": 0,
-            "column": "table_name",
-            "value": None,
-            "severity": "error",
-            "message": "table_name is required and must use snake_case",
-        },
-        {
-            "row": 0,
-            "column": "field_name",
-            "value": None,
-            "severity": "error",
-            "message": "field_name is required and must use snake_case",
-        },
-        {
-            "row": 0,
-            "column": "module",
-            "value": None,
-            "severity": "error",
-            "message": "module is required and must use snake_case",
-        },
-    ]
+    assert validate_naming_convention(data) == []
 
 
 def test_validate_naming_convention_accepts_template_column_headers():
@@ -170,25 +148,10 @@ def test_validate_domain_reports_unapproved_domain_and_module():
     ]
 
 
-def test_validate_domain_reports_empty_values():
+def test_validate_domain_ignores_empty_values_for_constraints_rule():
     data = pd.DataFrame({"domain": [None], "module": [""]})
 
-    assert validate_domain(data) == [
-        {
-            "row": 0,
-            "column": "domain",
-            "value": None,
-            "severity": "error",
-            "message": "domain is required",
-        },
-        {
-            "row": 0,
-            "column": "module",
-            "value": None,
-            "severity": "error",
-            "message": "module is required",
-        },
-    ]
+    assert validate_domain(data) == []
 
 
 def test_validate_domain_accepts_column_header_variations():
@@ -208,7 +171,7 @@ def test_domain_fixture_workbooks_have_expected_results():
     invalid = pd.read_excel(FIXTURES / "invalid_domain.xlsx", sheet_name="Table List")
 
     assert validate_domain(valid) == []
-    assert len(validate_domain(invalid)) == 12
+    assert len(validate_domain(invalid)) == 4
 
 
 def test_fixture_workbooks_have_expected_validation_results():
@@ -218,7 +181,7 @@ def test_fixture_workbooks_have_expected_validation_results():
 
     assert validate_naming_convention(valid_detail) == []
     assert validate_naming_convention(valid_tables) == []
-    assert len(validate_naming_convention(invalid_detail)) == 8
+    assert len(validate_naming_convention(invalid_detail)) == 7
 
 
 def test_metadata_client_is_abstract():
