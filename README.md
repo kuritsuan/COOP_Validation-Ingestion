@@ -49,7 +49,9 @@ return empty lists.
 ## Naming Convention Validation
 
 The implemented naming validator checks table names, field names, and module
-names when those columns are present. Values must be lowercase `snake_case`:
+names when those columns are present. Field and module values must be lowercase
+`snake_case`. Table values may be either lowercase `snake_case` or a qualified
+`schema.table` name where both parts use `snake_case`:
 
 ```python
 import pandas as pd
@@ -58,7 +60,7 @@ from src.validators import validate_naming_convention
 
 model = pd.DataFrame(
 	{
-		"table_name": ["customer_orders", "Invalid Table"],
+		"table_name": ["sales.customer_orders", "Invalid Table"],
 		"field_name": ["customer_id", "order-id"],
 		"module": ["sales_data", "sales_data"],
 	}
@@ -70,6 +72,59 @@ print(errors)
 
 Each reported issue includes the row index, affected column, invalid value,
 severity, and a descriptive message. Empty values are reported as errors.
+
+## Validation Rule: Domain / Module
+
+This rule checks domain and module values against the approved reference lists.
+It accepts these worksheet column names:
+
+- Domains: `domain`, `Domain`, `Glossary Domain`, `L1 Domain`, `L2 Domain`, and `L3 Domain`
+- Modules: `module` and `Module`
+
+The current approved reference values are:
+
+- Domains: `sales`, `catalog`, `operations`, `finance`
+- Modules: `sales_data`, `product_catalog`, `operations_data`, `finance_data`
+
+These lists are placeholders until the authoritative client reference lists are
+provided. Empty values are reported as required-field errors. Values outside
+the lists are reported as unapproved errors.
+
+Example valid row:
+
+```text
+Domain: sales
+Module: sales_data
+```
+
+Example invalid row:
+
+```text
+Domain: unknown_domain
+Module: unknown_module
+```
+
+Example output:
+
+```python
+[
+	{
+		"row": 0,
+		"column": "domain",
+		"value": "unknown_domain",
+		"severity": "error",
+		"message": "unknown_domain is not an approved domain",
+	}
+]
+```
+
+Worksheet reference:
+
+| Worksheet | Applicable columns |
+| --- | --- |
+| `Table List` | `L1 Domain`, `L2 Domain`, `L3 Domain`, `Module` |
+| `Table Detail` | `Glossary Domain` |
+| `Glossary` | `Glossary Domain` |
 
 ## Run Tests
 
