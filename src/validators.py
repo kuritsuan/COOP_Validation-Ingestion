@@ -29,12 +29,23 @@ APPROVED_MODULES = {
 DOMAIN_COLUMNS = (
     "domain",
     "Domain",
+    "Domain Name",
     "Glossary Domain",
     "L1 Domain",
     "L2 Domain",
     "L3 Domain",
 )
 MODULE_COLUMNS = ("module", "Module")
+CONSTRAINT_TABLE_COLUMNS = {
+    "t_table_list": "Table List",
+    "t_table_detail": "Table Detail",
+}
+CONSTRAINT_COLUMN_ALIASES = {
+    "domainname": DOMAIN_COLUMNS,
+    "modelname": ("Model Name",),
+    "dataownerrole": ("Data Owner Role", "Table Owner"),
+    "datastewardrole": ("Data Steward Role",),
+}
 
 
 def _is_valid_table_name(value: str) -> bool:
@@ -117,9 +128,84 @@ def validate_existence(data: pd.DataFrame) -> ValidationResult:
     return []
 
 
-def validate_completeness(data: pd.DataFrame) -> ValidationResult:
-    """Validate that mandatory model fields are populated."""
-    return []
+def _normalized_column_name(value: str) -> str:
+    """Normalize worksheet headers for constraint-to-data matching."""
+    return re.sub(r"[^a-z0-9]", "", value.lower())
+
+
+def _is_empty(value: Any) -> bool:
+    """Return whether a worksheet value is missing or blank."""
+    return pd.isna(value) or (isinstance(value, str) and not value.strip())
+
+
+def validate_completeness(
+    data: pd.DataFrame,
+    constraints: pd.DataFrame,
+) -> ValidationResult:
+    """Validate required fields described by the constraints worksheet."""
+    errors: ValidationResult = []
+    required_column = next(
+        (column for column in constraints.columns if _normalized_column_name(column) == "required"),
+        None,
+    )
+    constraint_column = next(
+        (column for column in constraints.columns if _normalized_column_name(column) == "column"),
+        None,
+    )
+    table_column = next(
+        (column for column in constraints.columns if _normalized_column_name(column) == "table"),
+        None,
+    )
+    if not required_column or not constraint_column:
+        return errors
+
+    normalized_data_columns = {_normalized_column_name(column) for column in data.columns}
+    target_table = (
+        "t_table_detail"
+        if "fieldname" in normalized_data_columns
+        else "t_table_list"
+    )
+    if table_column:
+        constraints = constraints[
+            constraints[table_column]
+            .fillna("")
+            .map(_normalized_column_name)
+            .eq(_normalized_column_name(target_table))
+        ]
+    if constraints.empty:
+        return errors
+
+    required_rows = constraints[
+        constraints[required_column].fillna(False).astype(bool)
+        & constraints[constraint_column].notna()
+        & constraints[constraint_column].astype(str).str.strip().ne("")
+    ]
+    data_columns = {_normalized_column_name(column): column for column in data.columns}
+    for _, constraint in required_rows.iterrows():
+        constraint_name = str(constraint[constraint_column]).strip()
+        aliases = CONSTRAINT_COLUMN_ALIASES.get(
+            _normalized_column_name(constraint_name),
+            (constraint_name,),
+        )
+        data_column = next(
+            (data_columns[_normalized_column_name(alias)] for alias in aliases if _normalized_column_name(alias) in data_columns),
+            None,
+        )
+        if data_column is None:
+            continue
+        for row_index, value in data[data_column].items():
+            if _is_empty(value):
+                errors.append(
+                    {
+                        "row": row_index,
+                        "column": data_column,
+                        "value": None,
+                        "severity": "error",
+                        "message": f"{data_column} is required",
+                    }
+                )
+
+    return errors
 
 
 def validate_glossary_uniqueness(data: pd.DataFrame) -> ValidationResult:

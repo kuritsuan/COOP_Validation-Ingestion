@@ -37,7 +37,10 @@ def main() -> None:
         data = pd.read_excel(workbook, sheet_name=sheet_name)
         print(f"{sheet_name}:")
         for validator in VALIDATORS:
-            result = validator(data)
+            if validator.__name__ == "validate_completeness":
+                result = validator(data, pd.read_excel(workbook, sheet_name="constraints"))
+            else:
+                result = validator(data)
             print(f"  {validator.__name__}: {result}")
 
 

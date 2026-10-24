@@ -213,7 +213,91 @@ def test_validate_existence_returns_list():
 
 
 def test_validate_completeness_returns_list():
-    assert isinstance(validate_completeness(pd.DataFrame()), list)
+    constraints = pd.DataFrame(
+        {
+            "Table": ["t_table_list"],
+            "Column": ["Table Name"],
+            "Required": [True],
+        }
+    )
+
+    assert isinstance(validate_completeness(pd.DataFrame(), constraints), list)
+
+
+def test_validate_completeness_accepts_filled_required_fields():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["customer_orders"],
+            "Tier": [4],
+            "Type": ["Report"],
+        }
+    )
+    constraints = pd.DataFrame(
+        {
+            "Table": ["t_table_list", "t_table_list", "t_table_list"],
+            "Column": ["Table Name", "Tier", "Type"],
+            "Required": [True, True, True],
+        }
+    )
+
+    assert validate_completeness(data, constraints) == []
+
+
+def test_validate_completeness_reports_missing_required_values():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["customer_orders", ""],
+            "Tier": [4, None],
+            "Type": ["Report", "Report"],
+        }
+    )
+    constraints = pd.DataFrame(
+        {
+            "Table": ["t_table_list", "t_table_list", "t_table_list"],
+            "Column": ["Table Name", "Tier", "Type"],
+            "Required": [True, True, True],
+        }
+    )
+
+    assert validate_completeness(data, constraints) == [
+        {
+            "row": 1,
+            "column": "Table Name",
+            "value": None,
+            "severity": "error",
+            "message": "Table Name is required",
+        },
+        {
+            "row": 1,
+            "column": "Tier",
+            "value": None,
+            "severity": "error",
+            "message": "Tier is required",
+        },
+    ]
+
+
+def test_validate_completeness_ignores_empty_optional_fields():
+    data = pd.DataFrame({"Table Name": ["customer_orders"], "Description": [None]})
+    constraints = pd.DataFrame(
+        {
+            "Table": ["t_table_list", "t_table_list"],
+            "Column": ["Table Name", "Description"],
+            "Required": [True, False],
+        }
+    )
+
+    assert validate_completeness(data, constraints) == []
+
+
+def test_completeness_fixture_workbooks_have_expected_results():
+    valid = pd.read_excel(FIXTURES / "valid_completeness.xlsx", sheet_name="Table List")
+    valid_constraints = pd.read_excel(FIXTURES / "valid_completeness.xlsx", sheet_name="constraints")
+    invalid = pd.read_excel(FIXTURES / "invalid_completeness.xlsx", sheet_name="Table List")
+    invalid_constraints = pd.read_excel(FIXTURES / "invalid_completeness.xlsx", sheet_name="constraints")
+
+    assert validate_completeness(valid, valid_constraints) == []
+    assert len(validate_completeness(invalid, invalid_constraints)) == 4
 
 
 def test_validate_glossary_uniqueness_returns_list():

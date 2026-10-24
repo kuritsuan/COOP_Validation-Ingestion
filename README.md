@@ -43,8 +43,8 @@ The expected worksheet names are:
 - `Glossary`
 - `constraints`
 
-The validators other than naming convention are currently placeholders and
-return empty lists.
+The naming, domain/module, and completeness validators are implemented. The
+remaining validators are currently placeholders and return empty lists.
 
 ## Naming Convention Validation
 
@@ -128,6 +128,43 @@ Worksheet reference:
 | `Table List` | `L1 Domain`, `L2 Domain`, `L3 Domain`, `Module` |
 | `Table Detail` | `Glossary Domain` |
 | `Glossary` | `Glossary Domain` |
+| `constraints` | Required-field definitions used by completeness validation |
+
+## Validation Rule: Completeness
+
+Completeness validation checks required fields using the `constraints` worksheet
+from the Excel template. Rows with `Required = True` are checked; rows with
+`Required = False` are optional and may be blank. The validator selects the
+`t_table_list` constraints for `Table List`-shaped data and the `t_table_detail`
+constraints for `Table Detail`-shaped data.
+
+```python
+import pandas as pd
+
+from src.validators import validate_completeness
+
+model = pd.DataFrame({"Table Name": [None], "Tier": [4], "Type": ["Report"]})
+constraints = pd.read_excel("template.xlsx", sheet_name="constraints")
+
+errors = validate_completeness(model, constraints)
+```
+
+For the missing required `Table Name` above, the expected output is:
+
+```python
+[
+	{
+		"row": 0,
+		"column": "Table Name",
+		"value": None,
+		"severity": "error",
+		"message": "Table Name is required",
+	}
+]
+```
+
+Empty values are intentionally not reported by naming or domain validation;
+requiredness is handled here from the constraints sheet.
 
 ## Run Tests
 
