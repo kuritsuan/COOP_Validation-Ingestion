@@ -1,0 +1,171 @@
+# Data Model Validation and Ingestion
+
+This project provides the foundation for validating Excel data models before
+they are ingested into a metadata hub. Validation is performed in memory with
+pandas; it does not require a live database connection.
+
+## Requirements
+
+- Python 3.10 or newer
+- `pip`
+
+## Installation
+
+Create and activate a virtual environment, then install the project
+dependencies:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+On Windows, activate the environment with:
+
+```powershell
+.venv\Scripts\Activate.ps1
+```
+
+## Run the Validator
+
+Place the Excel model to validate at the project root as `template.xlsx`, then
+run:
+
+```bash
+python main.py
+```
+
+The runner reads every worksheet and prints the result from each validator.
+The expected worksheet names are:
+
+- `Table Detail`
+- `Table List`
+- `Glossary`
+- `constraints`
+
+The validators other than naming convention are currently placeholders and
+return empty lists.
+
+## Naming Convention Validation
+
+The implemented naming validator checks table names, field names, and module
+names when those columns are present. Field and module values must be lowercase
+`snake_case`. Table values may be either lowercase `snake_case` or a qualified
+`schema.table` name where both parts use `snake_case`:
+
+```python
+import pandas as pd
+
+from src.validators import validate_naming_convention
+
+model = pd.DataFrame(
+	{
+		"table_name": ["sales.customer_orders", "Invalid Table"],
+		"field_name": ["customer_id", "order-id"],
+		"module": ["sales_data", "sales_data"],
+	}
+)
+
+errors = validate_naming_convention(model)
+print(errors)
+```
+
+Each reported issue includes the row index, affected column, invalid value,
+severity, and a descriptive message. Empty values are reported as errors.
+
+## Validation Rule: Domain / Module
+
+This rule checks domain and module values against the approved reference lists.
+It accepts these worksheet column names:
+
+- Domains: `domain`, `Domain`, `Glossary Domain`, `L1 Domain`, `L2 Domain`, and `L3 Domain`
+- Modules: `module` and `Module`
+
+The current approved reference values are:
+
+- Domains: `sales`, `catalog`, `operations`, `finance`
+- Modules: `sales_data`, `product_catalog`, `operations_data`, `finance_data`
+
+These lists are placeholders until the authoritative client reference lists are
+provided. Empty values are reported as required-field errors. Values outside
+the lists are reported as unapproved errors.
+
+Example valid row:
+
+```text
+Domain: sales
+Module: sales_data
+```
+
+Example invalid row:
+
+```text
+Domain: unknown_domain
+Module: unknown_module
+```
+
+Example output:
+
+```python
+[
+	{
+		"row": 0,
+		"column": "domain",
+		"value": "unknown_domain",
+		"severity": "error",
+		"message": "unknown_domain is not an approved domain",
+	}
+]
+```
+
+Worksheet reference:
+
+| Worksheet | Applicable columns |
+| --- | --- |
+| `Table List` | `L1 Domain`, `L2 Domain`, `L3 Domain`, `Module` |
+| `Table Detail` | `Glossary Domain` |
+| `Glossary` | `Glossary Domain` |
+
+## Run Tests
+
+Run the complete test suite with:
+
+```bash
+pytest
+```
+
+The mock workbooks in `tests/fixtures/` demonstrate the expected structure:
+
+- `valid_model.xlsx` contains valid sample data.
+- `invalid_naming.xlsx` contains invalid table and field names.
+
+Both workbooks use the same sheet names and column headers as `template.xlsx`.
+
+## Metadata Client
+
+`src/metadata_client.py` defines the abstract `MetadataClient` interface for
+future metadata-hub lookups. `FakeMetadataClient` provides an in-memory test
+implementation without credentials or a live service.
+
+```python
+from src.metadata_client import FakeMetadataClient
+
+client = FakeMetadataClient({"customer_orders"})
+assert client.table_exists("customer_orders")
+```
+
+## Project Structure
+
+```text
+.
+├── main.py
+├── requirements.txt
+├── src/
+│   ├── metadata_client.py
+│   └── validators.py
+└── tests/
+	├── fixtures/
+	│   ├── invalid_naming.xlsx
+	│   └── valid_model.xlsx
+	└── test_validators.py
+```
