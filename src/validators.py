@@ -38,9 +38,6 @@ DOMAIN_COLUMNS = (
 )
 MODULE_COLUMNS = ("module", "Module")
 DEPENDENCY_COLUMNS = (
-    "Upstresam/Source",
-    "Upstream/Source",
-    "Source",
     "Lineage",
 )
 # A dependency must point to a lower-numbered tier. Tier 3 may depend on tier 3.
@@ -159,9 +156,9 @@ def validate_dependencies(data: pd.DataFrame) -> ValidationResult:
             if _is_empty(table_name):
                 continue
             references = [
-                dependency
-                for dependency in table_rows
-                if dependency != table_name and dependency in str(raw_value)
+                dependency.strip()
+                for dependency in str(raw_value).split(";")
+                if dependency.strip() in table_rows and dependency.strip() != table_name
             ]
             for dependency in references:
                 graph.add_edge(table_name, dependency)

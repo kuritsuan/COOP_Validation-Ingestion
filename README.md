@@ -138,16 +138,16 @@ lower-numbered tier, and a tier 3 table may also point to another tier 3 table.
 Second, the dependencies are added as directed edges and NetworkX checks the
 graph for cycles. Every table participating in a cycle receives its own error.
 
-The dependency columns supported are `Upstresam/Source` (the spelling used by
-the template), `Upstream/Source`, `Source`, and `Lineage`. Empty dependency
-values are skipped; requiredness is handled by completeness validation.
+Dependencies are read only from the `Lineage` column. Multiple upstream tables
+are separated with semicolons, for example `table_b;table_a;table_c`. Empty
+lineage values are skipped; requiredness is handled by completeness validation.
 
 Example valid dependency:
 
 ```text
 Table Name: customer_orders_t2
 Tier: 2
-Upstresam/Source: customer_orders_t1
+Lineage: customer_orders_t1
 ```
 
 Example invalid cycle:

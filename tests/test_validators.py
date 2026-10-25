@@ -209,7 +209,7 @@ def test_validate_dependencies_accepts_lower_tier_dependencies():
         {
             "Table Name": ["table_a", "table_b", "table_c", "table_d"],
             "Tier": [1, 2, 3, 4],
-            "Upstresam/Source": [None, "table_a", "table_b", "table_c"],
+            "Lineage": [None, "table_a", "table_b", "table_c"],
         }
     )
 
@@ -221,7 +221,7 @@ def test_validate_dependencies_allows_tier_three_to_depend_on_tier_three():
         {
             "Table Name": ["table_a", "table_b"],
             "Tier": [3, 3],
-            "Upstresam/Source": [None, "table_a"],
+            "Lineage": [None, "table_a"],
         }
     )
 
@@ -233,14 +233,14 @@ def test_validate_dependencies_reports_tier_violation():
         {
             "Table Name": ["table_a", "table_b"],
             "Tier": [3, 4],
-            "Upstresam/Source": ["table_b", None],
+            "Lineage": ["table_b", None],
         }
     )
 
     assert validate_dependencies(data) == [
         {
             "row": 0,
-            "column": "Upstresam/Source",
+            "column": "Lineage",
             "value": "table_b",
             "severity": "error",
             "message": "table_a (tier 3) cannot depend on table_b (tier 4)",
@@ -253,7 +253,7 @@ def test_validate_dependencies_tags_every_table_in_a_cycle():
         {
             "Table Name": ["table_a", "table_b", "table_c"],
             "Tier": [1, 1, 2],
-            "Upstresam/Source": ["table_b", "table_a", "table_b"],
+            "Lineage": ["table_b", "table_a", "table_b"],
         }
     )
 
@@ -270,7 +270,7 @@ def test_validate_dependencies_skips_empty_dependency_values():
         {
             "Table Name": ["table_a"],
             "Tier": [1],
-            "Source": [None],
+            "Lineage": [None],
         }
     )
 
@@ -289,6 +289,18 @@ def test_dependency_fixture_workbooks_have_expected_results():
         "table_b",
     }
     assert len(validate_dependencies(tier)) == 1
+
+
+def test_validate_dependencies_parses_multiple_lineage_tables():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["table_a", "table_b", "table_c", "table_d"],
+            "Tier": [1, 1, 1, 2],
+            "Lineage": [None, None, None, "table_b;table_a;table_c"],
+        }
+    )
+
+    assert validate_dependencies(data) == []
 
 
 def test_validate_cross_domain_joins_returns_list():
