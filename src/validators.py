@@ -3,6 +3,7 @@
 import re
 from typing import Any
 
+import networkx as nx
 import pandas as pd
 
 
@@ -36,6 +37,19 @@ DOMAIN_COLUMNS = (
     "L3 Domain",
 )
 MODULE_COLUMNS = ("module", "Module")
+DEPENDENCY_COLUMNS = (
+    "Upstresam/Source",
+    "Upstream/Source",
+    "Source",
+    "Lineage",
+)
+# A dependency must point to a lower-numbered tier. Tier 3 may depend on tier 3.
+TIER_DEPENDENCY_RULES = {
+    1: set(),
+    2: {1},
+    3: {1, 2, 3},
+    4: {1, 2, 3},
+}
 CONSTRAINT_TABLE_COLUMNS = {
     "t_table_list": "Table List",
     "t_table_detail": "Table Detail",
@@ -114,8 +128,80 @@ def validate_domain(data: pd.DataFrame) -> ValidationResult:
 
 
 def validate_dependencies(data: pd.DataFrame) -> ValidationResult:
-    """Validate dependency references and detect dependency cycles."""
-    return []
+    """Validate tier direction and cycles in the table dependency graph."""
+    errors: ValidationResult = []
+    table_column = next((column for column in ("Table Name", "table_name") if column in data.columns), None)
+    tier_column = next((column for column in ("Tier", "tier") if column in data.columns), None)
+    if table_column is None:
+        return errors
+
+    table_rows = {
+        value: row_index
+        for row_index, value in data[table_column].items()
+        if not _is_empty(value)
+    }
+    table_tiers = {
+        value: data.at[row_index, tier_column]
+        for value, row_index in table_rows.items()
+        if tier_column is not None and not _is_empty(data.at[row_index, tier_column])
+    }
+    graph = nx.DiGraph()
+    graph.add_nodes_from(table_rows)
+    edges: list[tuple[str, str, int, str, str]] = []
+
+    for column in DEPENDENCY_COLUMNS:
+        if column not in data.columns:
+            continue
+        for row_index, raw_value in data[column].items():
+            if _is_empty(raw_value):
+                continue
+            table_name = data.at[row_index, table_column]
+            if _is_empty(table_name):
+                continue
+            references = [
+                dependency
+                for dependency in table_rows
+                if dependency != table_name and dependency in str(raw_value)
+            ]
+            for dependency in references:
+                graph.add_edge(table_name, dependency)
+                edges.append((table_name, dependency, row_index, column, raw_value))
+
+    # Pass 1: every dependency must be in an allowed lower tier.
+    for table_name, dependency, row_index, column, raw_value in edges:
+        table_tier = table_tiers.get(table_name)
+        dependency_tier = table_tiers.get(dependency)
+        allowed_tiers = TIER_DEPENDENCY_RULES.get(table_tier)
+        if allowed_tiers is None or dependency_tier is None or dependency_tier in allowed_tiers:
+            continue
+        errors.append(
+            {
+                "row": row_index,
+                "column": column,
+                "value": raw_value,
+                "severity": "error",
+                "message": (
+                    f"{table_name} (tier {table_tier}) cannot depend on "
+                    f"{dependency} (tier {dependency_tier})"
+                ),
+            }
+        )
+
+    # Pass 2: tag every table participating in any directed cycle.
+    cycle_tables = {table for cycle in nx.simple_cycles(graph) for table in cycle}
+    for table_name in cycle_tables:
+        row_index = table_rows[table_name]
+        errors.append(
+            {
+                "row": row_index,
+                "column": table_column,
+                "value": table_name,
+                "severity": "error",
+                "message": f"{table_name} participates in a circular dependency",
+            }
+        )
+
+    return errors
 
 
 def validate_cross_domain_joins(data: pd.DataFrame) -> ValidationResult:

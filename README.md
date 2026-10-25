@@ -130,6 +130,47 @@ Worksheet reference:
 | `Glossary` | `Glossary Domain` |
 | `constraints` | Required-field definitions used by completeness validation |
 
+## Validation Rule: Dependencies
+
+Dependency validation runs in two passes on the `Table List` worksheet. First,
+each dependency is checked against the tier rules: a table may point to a
+lower-numbered tier, and a tier 3 table may also point to another tier 3 table.
+Second, the dependencies are added as directed edges and NetworkX checks the
+graph for cycles. Every table participating in a cycle receives its own error.
+
+The dependency columns supported are `Upstresam/Source` (the spelling used by
+the template), `Upstream/Source`, `Source`, and `Lineage`. Empty dependency
+values are skipped; requiredness is handled by completeness validation.
+
+Example valid dependency:
+
+```text
+Table Name: customer_orders_t2
+Tier: 2
+Upstresam/Source: customer_orders_t1
+```
+
+Example invalid cycle:
+
+```text
+table_a -> table_b
+table_b -> table_a
+```
+
+Expected output for a table participating in the cycle:
+
+```python
+[
+	{
+		"row": 0,
+		"column": "Table Name",
+		"value": "table_a",
+		"severity": "error",
+		"message": "table_a participates in a circular dependency",
+	}
+]
+```
+
 ## Validation Rule: Completeness
 
 Completeness validation checks required fields using the `constraints` worksheet
