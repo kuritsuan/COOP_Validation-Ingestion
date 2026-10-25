@@ -142,6 +142,12 @@ Dependencies are read only from the `Lineage` column. Multiple upstream tables
 are separated with semicolons, for example `table_b;table_a;table_c`. Empty
 lineage values are skipped; requiredness is handled by completeness validation.
 
+Example with multiple upstream tables:
+
+```text
+Lineage: table_b;table_a;table_c
+```
+
 Example valid dependency:
 
 ```text

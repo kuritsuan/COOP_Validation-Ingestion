@@ -277,6 +277,18 @@ def test_validate_dependencies_skips_empty_dependency_values():
     assert validate_dependencies(data) == []
 
 
+def test_validate_dependencies_ignores_unknown_upstream_tables():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["table_a", "table_b"],
+            "Tier": [1, 2],
+            "Lineage": [None, "missing_table;table_a"],
+        }
+    )
+
+    assert validate_dependencies(data) == []
+
+
 def test_dependency_fixture_workbooks_have_expected_results():
     valid = pd.read_excel(FIXTURES / "valid_dependencies.xlsx", sheet_name="Table List")
     cycle = pd.read_excel(FIXTURES / "invalid_cycle.xlsx", sheet_name="Table List")
