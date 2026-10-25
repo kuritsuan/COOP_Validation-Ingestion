@@ -1,3 +1,6 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+*.xlsx
+!template.xlsx
+!tests/fixtures/*.xlsx

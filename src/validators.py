@@ -3,6 +3,7 @@
 import re
 from typing import Any
 
+import networkx as nx
 import pandas as pd
 
 
@@ -29,12 +30,33 @@ APPROVED_MODULES = {
 DOMAIN_COLUMNS = (
     "domain",
     "Domain",
+    "Domain Name",
     "Glossary Domain",
     "L1 Domain",
     "L2 Domain",
     "L3 Domain",
 )
 MODULE_COLUMNS = ("module", "Module")
+DEPENDENCY_COLUMNS = (
+    "Lineage",
+)
+# A dependency must point to a lower-numbered tier. Tier 3 may depend on tier 3.
+TIER_DEPENDENCY_RULES = {
+    1: set(),
+    2: {1},
+    3: {1, 2, 3},
+    4: {1, 2, 3},
+}
+CONSTRAINT_TABLE_COLUMNS = {
+    "t_table_list": "Table List",
+    "t_table_detail": "Table Detail",
+}
+CONSTRAINT_COLUMN_ALIASES = {
+    "domainname": DOMAIN_COLUMNS,
+    "modelname": ("Model Name",),
+    "dataownerrole": ("Data Owner Role", "Table Owner"),
+    "datastewardrole": ("Data Steward Role",),
+}
 
 
 def _is_valid_table_name(value: str) -> bool:
@@ -53,15 +75,7 @@ def validate_naming_convention(data: pd.DataFrame) -> ValidationResult:
             for row_index, value in data[column].items():
                 is_empty = pd.isna(value) or (isinstance(value, str) and not value.strip())
                 if is_empty:
-                    errors.append(
-                        {
-                            "row": row_index,
-                            "column": result_column,
-                            "value": None,
-                            "severity": "error",
-                            "message": f"{result_column} is required and must use snake_case",
-                        }
-                    )
+                    continue
                 elif not isinstance(value, str) or (
                     result_column == "table_name"
                     and not _is_valid_table_name(value)
@@ -95,15 +109,7 @@ def validate_domain(data: pd.DataFrame) -> ValidationResult:
             for row_index, value in data[column].items():
                 is_empty = pd.isna(value) or (isinstance(value, str) and not value.strip())
                 if is_empty:
-                    errors.append(
-                        {
-                            "row": row_index,
-                            "column": result_column,
-                            "value": None,
-                            "severity": "error",
-                            "message": f"{result_column} is required",
-                        }
-                    )
+                    continue
                 elif value not in approved_values:
                     errors.append(
                         {
@@ -119,8 +125,80 @@ def validate_domain(data: pd.DataFrame) -> ValidationResult:
 
 
 def validate_dependencies(data: pd.DataFrame) -> ValidationResult:
-    """Validate dependency references and detect dependency cycles."""
-    return []
+    """Validate tier direction and cycles in the table dependency graph."""
+    errors: ValidationResult = []
+    table_column = next((column for column in ("Table Name", "table_name") if column in data.columns), None)
+    tier_column = next((column for column in ("Tier", "tier") if column in data.columns), None)
+    if table_column is None:
+        return errors
+
+    table_rows = {
+        value: row_index
+        for row_index, value in data[table_column].items()
+        if not _is_empty(value)
+    }
+    table_tiers = {
+        value: data.at[row_index, tier_column]
+        for value, row_index in table_rows.items()
+        if tier_column is not None and not _is_empty(data.at[row_index, tier_column])
+    }
+    graph = nx.DiGraph()
+    graph.add_nodes_from(table_rows)
+    edges: list[tuple[str, str, int, str, str]] = []
+
+    for column in DEPENDENCY_COLUMNS:
+        if column not in data.columns:
+            continue
+        for row_index, raw_value in data[column].items():
+            if _is_empty(raw_value):
+                continue
+            table_name = data.at[row_index, table_column]
+            if _is_empty(table_name):
+                continue
+            references = [
+                dependency.strip()
+                for dependency in str(raw_value).split(";")
+                if dependency.strip() in table_rows and dependency.strip() != table_name
+            ]
+            for dependency in references:
+                graph.add_edge(table_name, dependency)
+                edges.append((table_name, dependency, row_index, column, raw_value))
+
+    # Pass 1: every dependency must be in an allowed lower tier.
+    for table_name, dependency, row_index, column, raw_value in edges:
+        table_tier = table_tiers.get(table_name)
+        dependency_tier = table_tiers.get(dependency)
+        allowed_tiers = TIER_DEPENDENCY_RULES.get(table_tier)
+        if allowed_tiers is None or dependency_tier is None or dependency_tier in allowed_tiers:
+            continue
+        errors.append(
+            {
+                "row": row_index,
+                "column": column,
+                "value": raw_value,
+                "severity": "error",
+                "message": (
+                    f"{table_name} (tier {table_tier}) cannot depend on "
+                    f"{dependency} (tier {dependency_tier})"
+                ),
+            }
+        )
+
+    # Pass 2: tag every table participating in any directed cycle.
+    cycle_tables = {table for cycle in nx.simple_cycles(graph) for table in cycle}
+    for table_name in cycle_tables:
+        row_index = table_rows[table_name]
+        errors.append(
+            {
+                "row": row_index,
+                "column": table_column,
+                "value": table_name,
+                "severity": "error",
+                "message": f"{table_name} participates in a circular dependency",
+            }
+        )
+
+    return errors
 
 
 def validate_cross_domain_joins(data: pd.DataFrame) -> ValidationResult:
@@ -133,9 +211,84 @@ def validate_existence(data: pd.DataFrame) -> ValidationResult:
     return []
 
 
-def validate_completeness(data: pd.DataFrame) -> ValidationResult:
-    """Validate that mandatory model fields are populated."""
-    return []
+def _normalized_column_name(value: str) -> str:
+    """Normalize worksheet headers for constraint-to-data matching."""
+    return re.sub(r"[^a-z0-9]", "", value.lower())
+
+
+def _is_empty(value: Any) -> bool:
+    """Return whether a worksheet value is missing or blank."""
+    return pd.isna(value) or (isinstance(value, str) and not value.strip())
+
+
+def validate_completeness(
+    data: pd.DataFrame,
+    constraints: pd.DataFrame,
+) -> ValidationResult:
+    """Validate required fields described by the constraints worksheet."""
+    errors: ValidationResult = []
+    required_column = next(
+        (column for column in constraints.columns if _normalized_column_name(column) == "required"),
+        None,
+    )
+    constraint_column = next(
+        (column for column in constraints.columns if _normalized_column_name(column) == "column"),
+        None,
+    )
+    table_column = next(
+        (column for column in constraints.columns if _normalized_column_name(column) == "table"),
+        None,
+    )
+    if not required_column or not constraint_column:
+        return errors
+
+    normalized_data_columns = {_normalized_column_name(column) for column in data.columns}
+    target_table = (
+        "t_table_detail"
+        if "fieldname" in normalized_data_columns
+        else "t_table_list"
+    )
+    if table_column:
+        constraints = constraints[
+            constraints[table_column]
+            .fillna("")
+            .map(_normalized_column_name)
+            .eq(_normalized_column_name(target_table))
+        ]
+    if constraints.empty:
+        return errors
+
+    required_rows = constraints[
+        constraints[required_column].fillna(False).astype(bool)
+        & constraints[constraint_column].notna()
+        & constraints[constraint_column].astype(str).str.strip().ne("")
+    ]
+    data_columns = {_normalized_column_name(column): column for column in data.columns}
+    for _, constraint in required_rows.iterrows():
+        constraint_name = str(constraint[constraint_column]).strip()
+        aliases = CONSTRAINT_COLUMN_ALIASES.get(
+            _normalized_column_name(constraint_name),
+            (constraint_name,),
+        )
+        data_column = next(
+            (data_columns[_normalized_column_name(alias)] for alias in aliases if _normalized_column_name(alias) in data_columns),
+            None,
+        )
+        if data_column is None:
+            continue
+        for row_index, value in data[data_column].items():
+            if _is_empty(value):
+                errors.append(
+                    {
+                        "row": row_index,
+                        "column": data_column,
+                        "value": None,
+                        "severity": "error",
+                        "message": f"{data_column} is required",
+                    }
+                )
+
+    return errors
 
 
 def validate_glossary_uniqueness(data: pd.DataFrame) -> ValidationResult:

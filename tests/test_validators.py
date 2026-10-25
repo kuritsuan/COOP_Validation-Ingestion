@@ -87,7 +87,7 @@ def test_validate_naming_convention_accepts_qualified_table_names():
     assert validate_naming_convention(data) == []
 
 
-def test_validate_naming_convention_reports_empty_values():
+def test_validate_naming_convention_ignores_empty_values_for_constraints_rule():
     data = pd.DataFrame(
         {
             "table_name": [None],
@@ -96,29 +96,7 @@ def test_validate_naming_convention_reports_empty_values():
         }
     )
 
-    assert validate_naming_convention(data) == [
-        {
-            "row": 0,
-            "column": "table_name",
-            "value": None,
-            "severity": "error",
-            "message": "table_name is required and must use snake_case",
-        },
-        {
-            "row": 0,
-            "column": "field_name",
-            "value": None,
-            "severity": "error",
-            "message": "field_name is required and must use snake_case",
-        },
-        {
-            "row": 0,
-            "column": "module",
-            "value": None,
-            "severity": "error",
-            "message": "module is required and must use snake_case",
-        },
-    ]
+    assert validate_naming_convention(data) == []
 
 
 def test_validate_naming_convention_accepts_template_column_headers():
@@ -170,25 +148,10 @@ def test_validate_domain_reports_unapproved_domain_and_module():
     ]
 
 
-def test_validate_domain_reports_empty_values():
+def test_validate_domain_ignores_empty_values_for_constraints_rule():
     data = pd.DataFrame({"domain": [None], "module": [""]})
 
-    assert validate_domain(data) == [
-        {
-            "row": 0,
-            "column": "domain",
-            "value": None,
-            "severity": "error",
-            "message": "domain is required",
-        },
-        {
-            "row": 0,
-            "column": "module",
-            "value": None,
-            "severity": "error",
-            "message": "module is required",
-        },
-    ]
+    assert validate_domain(data) == []
 
 
 def test_validate_domain_accepts_column_header_variations():
@@ -208,7 +171,7 @@ def test_domain_fixture_workbooks_have_expected_results():
     invalid = pd.read_excel(FIXTURES / "invalid_domain.xlsx", sheet_name="Table List")
 
     assert validate_domain(valid) == []
-    assert len(validate_domain(invalid)) == 12
+    assert len(validate_domain(invalid)) == 4
 
 
 def test_fixture_workbooks_have_expected_validation_results():
@@ -218,7 +181,7 @@ def test_fixture_workbooks_have_expected_validation_results():
 
     assert validate_naming_convention(valid_detail) == []
     assert validate_naming_convention(valid_tables) == []
-    assert len(validate_naming_convention(invalid_detail)) == 8
+    assert len(validate_naming_convention(invalid_detail)) == 7
 
 
 def test_metadata_client_is_abstract():
@@ -241,6 +204,117 @@ def test_validate_dependencies_returns_list():
     assert isinstance(validate_dependencies(pd.DataFrame()), list)
 
 
+def test_validate_dependencies_accepts_lower_tier_dependencies():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["table_a", "table_b", "table_c", "table_d"],
+            "Tier": [1, 2, 3, 4],
+            "Lineage": [None, "table_a", "table_b", "table_c"],
+        }
+    )
+
+    assert validate_dependencies(data) == []
+
+
+def test_validate_dependencies_allows_tier_three_to_depend_on_tier_three():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["table_a", "table_b"],
+            "Tier": [3, 3],
+            "Lineage": [None, "table_a"],
+        }
+    )
+
+    assert validate_dependencies(data) == []
+
+
+def test_validate_dependencies_reports_tier_violation():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["table_a", "table_b"],
+            "Tier": [3, 4],
+            "Lineage": ["table_b", None],
+        }
+    )
+
+    assert validate_dependencies(data) == [
+        {
+            "row": 0,
+            "column": "Lineage",
+            "value": "table_b",
+            "severity": "error",
+            "message": "table_a (tier 3) cannot depend on table_b (tier 4)",
+        }
+    ]
+
+
+def test_validate_dependencies_tags_every_table_in_a_cycle():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["table_a", "table_b", "table_c"],
+            "Tier": [1, 1, 2],
+            "Lineage": ["table_b", "table_a", "table_b"],
+        }
+    )
+
+    results = validate_dependencies(data)
+
+    assert {result["value"] for result in results} == {"table_a", "table_b"}
+    cycle_results = [result for result in results if "circular" in result["message"]]
+    assert {result["value"] for result in cycle_results} == {"table_a", "table_b"}
+    assert all("circular dependency" in result["message"] for result in cycle_results)
+
+
+def test_validate_dependencies_skips_empty_dependency_values():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["table_a"],
+            "Tier": [1],
+            "Lineage": [None],
+        }
+    )
+
+    assert validate_dependencies(data) == []
+
+
+def test_validate_dependencies_ignores_unknown_upstream_tables():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["table_a", "table_b"],
+            "Tier": [1, 2],
+            "Lineage": [None, "missing_table;table_a"],
+        }
+    )
+
+    assert validate_dependencies(data) == []
+
+
+def test_dependency_fixture_workbooks_have_expected_results():
+    valid = pd.read_excel(FIXTURES / "valid_dependencies.xlsx", sheet_name="Table List")
+    cycle = pd.read_excel(FIXTURES / "invalid_cycle.xlsx", sheet_name="Table List")
+    tier = pd.read_excel(FIXTURES / "invalid_tier.xlsx", sheet_name="Table List")
+
+    assert validate_dependencies(valid) == []
+    cycle_results = validate_dependencies(cycle)
+    assert {result["value"] for result in cycle_results if "circular" in result["message"]} == {
+        "table_a",
+        "table_b",
+    }
+    assert len(validate_dependencies(tier)) == 1
+
+
+def test_validate_dependencies_parses_multiple_lineage_tables():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["table_a", "table_b", "table_c", "table_d"],
+            "Tier": [1, 1, 1, 2],
+            "Lineage": [None, None, None, "table_b;table_a;table_c"],
+        }
+    )
+
+    assert validate_dependencies(data) == []
+
+
 def test_validate_cross_domain_joins_returns_list():
     assert isinstance(validate_cross_domain_joins(pd.DataFrame()), list)
 
@@ -250,7 +324,91 @@ def test_validate_existence_returns_list():
 
 
 def test_validate_completeness_returns_list():
-    assert isinstance(validate_completeness(pd.DataFrame()), list)
+    constraints = pd.DataFrame(
+        {
+            "Table": ["t_table_list"],
+            "Column": ["Table Name"],
+            "Required": [True],
+        }
+    )
+
+    assert isinstance(validate_completeness(pd.DataFrame(), constraints), list)
+
+
+def test_validate_completeness_accepts_filled_required_fields():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["customer_orders"],
+            "Tier": [4],
+            "Type": ["Report"],
+        }
+    )
+    constraints = pd.DataFrame(
+        {
+            "Table": ["t_table_list", "t_table_list", "t_table_list"],
+            "Column": ["Table Name", "Tier", "Type"],
+            "Required": [True, True, True],
+        }
+    )
+
+    assert validate_completeness(data, constraints) == []
+
+
+def test_validate_completeness_reports_missing_required_values():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["customer_orders", ""],
+            "Tier": [4, None],
+            "Type": ["Report", "Report"],
+        }
+    )
+    constraints = pd.DataFrame(
+        {
+            "Table": ["t_table_list", "t_table_list", "t_table_list"],
+            "Column": ["Table Name", "Tier", "Type"],
+            "Required": [True, True, True],
+        }
+    )
+
+    assert validate_completeness(data, constraints) == [
+        {
+            "row": 1,
+            "column": "Table Name",
+            "value": None,
+            "severity": "error",
+            "message": "Table Name is required",
+        },
+        {
+            "row": 1,
+            "column": "Tier",
+            "value": None,
+            "severity": "error",
+            "message": "Tier is required",
+        },
+    ]
+
+
+def test_validate_completeness_ignores_empty_optional_fields():
+    data = pd.DataFrame({"Table Name": ["customer_orders"], "Description": [None]})
+    constraints = pd.DataFrame(
+        {
+            "Table": ["t_table_list", "t_table_list"],
+            "Column": ["Table Name", "Description"],
+            "Required": [True, False],
+        }
+    )
+
+    assert validate_completeness(data, constraints) == []
+
+
+def test_completeness_fixture_workbooks_have_expected_results():
+    valid = pd.read_excel(FIXTURES / "valid_completeness.xlsx", sheet_name="Table List")
+    valid_constraints = pd.read_excel(FIXTURES / "valid_completeness.xlsx", sheet_name="constraints")
+    invalid = pd.read_excel(FIXTURES / "invalid_completeness.xlsx", sheet_name="Table List")
+    invalid_constraints = pd.read_excel(FIXTURES / "invalid_completeness.xlsx", sheet_name="constraints")
+
+    assert validate_completeness(valid, valid_constraints) == []
+    assert len(validate_completeness(invalid, invalid_constraints)) == 4
 
 
 def test_validate_glossary_uniqueness_returns_list():

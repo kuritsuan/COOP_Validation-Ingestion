@@ -43,8 +43,8 @@ The expected worksheet names are:
 - `Glossary`
 - `constraints`
 
-The validators other than naming convention are currently placeholders and
-return empty lists.
+The naming, domain/module, and completeness validators are implemented. The
+remaining validators are currently placeholders and return empty lists.
 
 ## Naming Convention Validation
 
@@ -71,7 +71,9 @@ print(errors)
 ```
 
 Each reported issue includes the row index, affected column, invalid value,
-severity, and a descriptive message. Empty values are reported as errors.
+severity, and a descriptive message. Empty values are skipped by this rule;
+required-field checks belong to the `constraints` worksheet and the future
+completeness validator.
 
 ## Validation Rule: Domain / Module
 
@@ -87,8 +89,9 @@ The current approved reference values are:
 - Modules: `sales_data`, `product_catalog`, `operations_data`, `finance_data`
 
 These lists are placeholders until the authoritative client reference lists are
-provided. Empty values are reported as required-field errors. Values outside
-the lists are reported as unapproved errors.
+provided. Empty values are skipped by this rule. Required-field checks belong to
+the `constraints` worksheet and the future completeness validator. Values
+outside the lists are reported as unapproved errors.
 
 Example valid row:
 
@@ -125,6 +128,90 @@ Worksheet reference:
 | `Table List` | `L1 Domain`, `L2 Domain`, `L3 Domain`, `Module` |
 | `Table Detail` | `Glossary Domain` |
 | `Glossary` | `Glossary Domain` |
+| `constraints` | Required-field definitions used by completeness validation |
+
+## Validation Rule: Dependencies
+
+Dependency validation runs in two passes on the `Table List` worksheet. First,
+each dependency is checked against the tier rules: a table may point to a
+lower-numbered tier, and a tier 3 table may also point to another tier 3 table.
+Second, the dependencies are added as directed edges and NetworkX checks the
+graph for cycles. Every table participating in a cycle receives its own error.
+
+Dependencies are read only from the `Lineage` column. Multiple upstream tables
+are separated with semicolons, for example `table_b;table_a;table_c`. Empty
+lineage values are skipped; requiredness is handled by completeness validation.
+
+Example with multiple upstream tables:
+
+```text
+Lineage: table_b;table_a;table_c
+```
+
+Example valid dependency:
+
+```text
+Table Name: customer_orders_t2
+Tier: 2
+Lineage: customer_orders_t1
+```
+
+Example invalid cycle:
+
+```text
+table_a -> table_b
+table_b -> table_a
+```
+
+Expected output for a table participating in the cycle:
+
+```python
+[
+	{
+		"row": 0,
+		"column": "Table Name",
+		"value": "table_a",
+		"severity": "error",
+		"message": "table_a participates in a circular dependency",
+	}
+]
+```
+
+## Validation Rule: Completeness
+
+Completeness validation checks required fields using the `constraints` worksheet
+from the Excel template. Rows with `Required = True` are checked; rows with
+`Required = False` are optional and may be blank. The validator selects the
+`t_table_list` constraints for `Table List`-shaped data and the `t_table_detail`
+constraints for `Table Detail`-shaped data.
+
+```python
+import pandas as pd
+
+from src.validators import validate_completeness
+
+model = pd.DataFrame({"Table Name": [None], "Tier": [4], "Type": ["Report"]})
+constraints = pd.read_excel("template.xlsx", sheet_name="constraints")
+
+errors = validate_completeness(model, constraints)
+```
+
+For the missing required `Table Name` above, the expected output is:
+
+```python
+[
+	{
+		"row": 0,
+		"column": "Table Name",
+		"value": None,
+		"severity": "error",
+		"message": "Table Name is required",
+	}
+]
+```
+
+Empty values are intentionally not reported by naming or domain validation;
+requiredness is handled here from the constraints sheet.
 
 ## Run Tests
 

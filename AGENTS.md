@@ -20,11 +20,11 @@ The current objective is to implement the remaining capabilities of the validati
 ## Architecture & Technology Stack
 
 - **Language:** Python 3.10+
-- **Core Libraries:** pandas, openpyxl, Jinja2, ReportLab, requests
+- **Core Libraries:** pandas, openpyxl, pytest
 - **Metadata Hub:** OpenMetadata (REST API via Python SDK)
 - **Workflow:** Huawei Cloud Stack
 - **Storage:** SharePoint
-- **Reporting:** HTML (Jinja2) and PDF (ReportLab)
+- **Reporting:** Errors/warnings are written into new columns in the Excel file (or a copy), then extracted for the validation report
 
 ## Validation Rules (8 Categories)
 
