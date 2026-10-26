@@ -319,6 +319,87 @@ def test_validate_cross_domain_joins_returns_list():
     assert isinstance(validate_cross_domain_joins(pd.DataFrame()), list)
 
 
+def test_validate_cross_domain_joins_allows_tier_four_cross_domain_lineage():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["sales_table", "risk_table"],
+            "Tier": [3, 4],
+            "L1 Domain": ["sales", "finance"],
+            "Lineage": [None, "sales_table"],
+        }
+    )
+
+    assert validate_cross_domain_joins(data) == []
+
+
+def test_validate_cross_domain_joins_reports_forbidden_tier_three_join():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["sales_table", "risk_table"],
+            "Tier": [3, 3],
+            "L1 Domain": ["sales", "finance"],
+            "Lineage": [None, "sales_table"],
+        }
+    )
+
+    assert validate_cross_domain_joins(data) == [
+        {
+            "row": 1,
+            "column": "Lineage",
+            "value": "sales_table",
+            "severity": "error",
+            "message": "risk_table (tier 3) cannot join across domains with sales_table",
+        }
+    ]
+
+
+def test_validate_cross_domain_joins_allows_same_domain_at_any_tier():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["sales_table_a", "sales_table_b"],
+            "Tier": [3, 3],
+            "L1 Domain": ["sales", "sales"],
+            "Lineage": [None, "sales_table_a"],
+        }
+    )
+
+    assert validate_cross_domain_joins(data) == []
+
+
+def test_validate_cross_domain_joins_skips_empty_lineage():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["sales_table"],
+            "Tier": [3],
+            "L1 Domain": ["sales"],
+            "Lineage": [None],
+        }
+    )
+
+    assert validate_cross_domain_joins(data) == []
+
+
+def test_validate_cross_domain_joins_ignores_unknown_tables():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["risk_table"],
+            "Tier": [3],
+            "L1 Domain": ["finance"],
+            "Lineage": ["missing_table"],
+        }
+    )
+
+    assert validate_cross_domain_joins(data) == []
+
+
+def test_cross_domain_fixture_workbooks_have_expected_results():
+    valid = pd.read_excel(FIXTURES / "valid_cross_domain.xlsx", sheet_name="Table List")
+    invalid = pd.read_excel(FIXTURES / "invalid_cross_domain.xlsx", sheet_name="Table List")
+
+    assert validate_cross_domain_joins(valid) == []
+    assert len(validate_cross_domain_joins(invalid)) == 1
+
+
 def test_validate_existence_returns_list():
     assert isinstance(validate_existence(pd.DataFrame()), list)
 

@@ -40,6 +40,9 @@ MODULE_COLUMNS = ("module", "Module")
 DEPENDENCY_COLUMNS = (
     "Lineage",
 )
+# Cross-domain joins are allowed only for tier 4 tables; same-domain joins are unrestricted.
+CROSS_DOMAIN_ALLOWED_TIERS = {4}
+DOMAIN_JOIN_COLUMNS = ("L1 Domain", "domain", "Domain")
 # A dependency must point to a lower-numbered tier. Tier 3 may depend on tier 3.
 TIER_DEPENDENCY_RULES = {
     1: set(),
@@ -202,8 +205,65 @@ def validate_dependencies(data: pd.DataFrame) -> ValidationResult:
 
 
 def validate_cross_domain_joins(data: pd.DataFrame) -> ValidationResult:
-    """Validate cross-domain joins against tier-based join rules."""
-    return []
+    """Validate tier restrictions for cross-domain Lineage references."""
+    errors: ValidationResult = []
+    table_column = next(
+        (column for column in ("Table Name", "table_name") if column in data.columns),
+        None,
+    )
+    tier_column = next(
+        (column for column in ("Tier", "tier") if column in data.columns),
+        None,
+    )
+    domain_column = next((column for column in DOMAIN_JOIN_COLUMNS if column in data.columns), None)
+    lineage_column = "Lineage" if "Lineage" in data.columns else None
+    if not table_column or not tier_column or not domain_column or not lineage_column:
+        return errors
+
+    table_rows = {
+        value: row_index
+        for row_index, value in data[table_column].items()
+        if not _is_empty(value)
+    }
+    table_domains = {
+        value: data.at[row_index, domain_column]
+        for value, row_index in table_rows.items()
+        if not _is_empty(data.at[row_index, domain_column])
+    }
+
+    for row_index, raw_lineage in data[lineage_column].items():
+        if _is_empty(raw_lineage):
+            continue
+        table_name = data.at[row_index, table_column]
+        if _is_empty(table_name):
+            continue
+        table_tier = data.at[row_index, tier_column]
+        table_domain = table_domains.get(table_name)
+        if _is_empty(table_domain):
+            continue
+        for dependency in str(raw_lineage).split(";"):
+            dependency = dependency.strip()
+            if dependency not in table_rows or dependency == table_name:
+                continue
+            dependency_domain = table_domains.get(dependency)
+            if _is_empty(dependency_domain) or dependency_domain == table_domain:
+                continue
+            if table_tier in CROSS_DOMAIN_ALLOWED_TIERS:
+                continue
+            errors.append(
+                {
+                    "row": row_index,
+                    "column": lineage_column,
+                    "value": raw_lineage,
+                    "severity": "error",
+                    "message": (
+                        f"{table_name} (tier {table_tier}) cannot join across domains "
+                        f"with {dependency}"
+                    ),
+                }
+            )
+
+    return errors
 
 
 def validate_existence(data: pd.DataFrame) -> ValidationResult:

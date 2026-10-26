@@ -177,6 +177,58 @@ Expected output for a table participating in the cycle:
 ]
 ```
 
+## Validation Rule: Cross-Domain Joins
+
+Cross-domain join validation checks `Lineage` references on the `Table List`
+worksheet using `L1 Domain` as the primary domain. A join between different
+domains is allowed only when the referencing table is tier 4. Same-domain joins
+are allowed at any tier. References to tables outside the current file and
+empty lineage values are skipped.
+
+Multiple upstream tables use semicolon-separated names:
+
+```text
+Lineage: table_b;table_a;table_c
+```
+
+Example valid cross-domain join:
+
+```text
+Table Name: finance_report
+Tier: 4
+L1 Domain: finance
+Lineage: sales_table
+```
+
+Example invalid cross-domain join:
+
+```text
+Table Name: finance_staging
+Tier: 3
+L1 Domain: finance
+Lineage: sales_table
+```
+
+Expected output:
+
+```python
+[
+	{
+		"row": 1,
+		"column": "Lineage",
+		"value": "sales_table",
+		"severity": "error",
+		"message": "finance_staging (tier 3) cannot join across domains with sales_table",
+	}
+]
+```
+
+Worksheet reference:
+
+| Worksheet | Applicable columns |
+| --- | --- |
+| `Table List` | `Table Name`, `Tier`, `L1 Domain`, `Lineage` |
+
 ## Validation Rule: Completeness
 
 Completeness validation checks required fields using the `constraints` worksheet
