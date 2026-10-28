@@ -196,11 +196,15 @@ def test_metadata_client_is_abstract():
 
 
 def test_fake_metadata_client_checks_existing_tables():
-    client = FakeMetadataClient({"customer_orders"})
+    client = FakeMetadataClient(
+        {"customer_orders"},
+        {"customer_orders": {"order_id"}},
+    )
 
     assert client.table_exists("customer_orders") is True
     assert client.table_exists("missing_orders") is False
-    assert client.column_exists("customer_orders", "order_id") is False
+    assert client.column_exists("customer_orders", "order_id") is True
+    assert client.column_exists("customer_orders", "missing_id") is False
 
 
 def test_validate_domain_returns_list():
@@ -418,7 +422,63 @@ def test_cross_domain_fixture_workbooks_have_expected_results():
 
 
 def test_validate_existence_returns_list():
-    assert isinstance(validate_existence(pd.DataFrame()), list)
+    assert isinstance(validate_existence(pd.DataFrame(), FakeMetadataClient(set())), list)
+
+
+def test_validate_existence_accepts_existing_tables_and_columns():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["customer_orders", "customer_orders"],
+            "Field Name": ["order_id", "customer_id"],
+        }
+    )
+    client = FakeMetadataClient(
+        {"customer_orders"},
+        {"customer_orders": {"order_id", "customer_id"}},
+    )
+
+    assert validate_existence(data, client) == []
+
+
+def test_validate_existence_reports_missing_table():
+    data = pd.DataFrame({"Table Name": ["missing_orders"]})
+    client = FakeMetadataClient(set())
+
+    assert validate_existence(data, client) == [
+        {
+            "row": 0,
+            "column": "Table Name",
+            "value": "missing_orders",
+            "severity": "error",
+            "message": "Table missing_orders does not exist in metadata",
+        }
+    ]
+
+
+def test_validate_existence_reports_missing_column():
+    data = pd.DataFrame(
+        {"Table Name": ["customer_orders"], "Field Name": ["missing_id"]}
+    )
+    client = FakeMetadataClient(
+        {"customer_orders"},
+        {"customer_orders": {"order_id"}},
+    )
+
+    assert validate_existence(data, client) == [
+        {
+            "row": 0,
+            "column": "Field Name",
+            "value": "missing_id",
+            "severity": "error",
+            "message": "Column missing_id does not exist on table customer_orders",
+        }
+    ]
+
+
+def test_validate_existence_returns_no_errors_for_empty_data():
+    client = FakeMetadataClient(set())
+
+    assert validate_existence(pd.DataFrame(), client) == []
 
 
 def test_validate_completeness_returns_list():

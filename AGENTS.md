@@ -81,3 +81,21 @@ def test_naming_convention_validation():
     # Actual output
     actual_errors = validate_naming_convention(input_data)
     assert actual_errors == expected_errors
+
+## Domain Handling (L1, L2, L3)
+
+The Excel template contains three independent domain levels: `L1 Domain`, `L2 Domain`, and `L3 Domain`. Each level can belong to a different domain. They are not a hierarchy.
+
+- **Cross-domain joins:** A join is cross-domain if any of the three levels (L1, L2, or L3) differs between the two tables. Only T4 tables are allowed to join across domains.
+- **Domain validation:** Each level should be checked independently against approved lists.
+- **Glossary uniqueness and data dictionary consistency:** These functions are not yet implemented. They are placeholders and should be left as-is for now.
+
+When writing tests, always include cases where L1, L2, and L3 differ independently. Do not assume that L2 must equal L1 or L3.
+
+## Existence Checks
+
+- `validate_existence` checks that tables and columns referenced in the Excel file exist in the metadata hub.
+- Use the `MetadataClient` abstract interface for all existence checks.
+- The `FakeMetadataClient` is used for testing. It accepts a set of known table names.
+- Do not assume a live database connection. Use the mock client for all tests.
+

@@ -20,13 +20,20 @@ class MetadataClient(ABC):
 class FakeMetadataClient(MetadataClient):
     """In-memory metadata client for tests and local validation workflows."""
 
-    def __init__(self, existing_tables: set[str]) -> None:
+    def __init__(
+        self,
+        existing_tables: set[str],
+        existing_columns: dict[str, set[str]] | None = None,
+    ) -> None:
         self.existing_tables = existing_tables
+        self.existing_columns = existing_columns or {}
 
     def table_exists(self, table_name: str) -> bool:
         """Return whether ``table_name`` is in the configured fake metadata."""
         return table_name in self.existing_tables
 
     def column_exists(self, table_name: str, column_name: str) -> bool:
-        """Return whether a column can be checked on an existing fake table."""
-        return False
+        """Return whether ``column_name`` exists on ``table_name``."""
+        return table_name in self.existing_tables and column_name in self.existing_columns.get(
+            table_name, set()
+        )
