@@ -180,9 +180,11 @@ Expected output for a table participating in the cycle:
 ## Validation Rule: Cross-Domain Joins
 
 Cross-domain join validation checks `Lineage` references on the `Table List`
-worksheet using `L1 Domain` as the primary domain. A join between different
-domains is allowed only when the referencing table is tier 4. Same-domain joins
-are allowed at any tier. References to tables outside the current file and
+worksheet using `L1 Domain`, `L2 Domain`, and `L3 Domain` independently. A join
+is cross-domain when any level differs between the two tables. It is allowed
+only when the referencing table is tier 4. Same-domain joins, where all three
+levels match, are allowed at any tier. The three levels do not need to match
+each other within a table. References to tables outside the current file and
 empty lineage values are skipped.
 
 Multiple upstream tables use semicolon-separated names:

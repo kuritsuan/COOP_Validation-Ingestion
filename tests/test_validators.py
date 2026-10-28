@@ -114,7 +114,9 @@ def test_validate_naming_convention_accepts_template_column_headers():
 def test_validate_domain_accepts_all_approved_values():
     data = pd.DataFrame(
         {
-            "domain": sorted(APPROVED_DOMAINS),
+            "L1 Domain": sorted(APPROVED_DOMAINS),
+            "L2 Domain": ["catalog", "finance", "operations", "sales"],
+            "L3 Domain": ["operations", "sales", "finance", "catalog"],
             "module": sorted(APPROVED_MODULES),
         }
     )
@@ -125,7 +127,9 @@ def test_validate_domain_accepts_all_approved_values():
 def test_validate_domain_reports_unapproved_domain_and_module():
     data = pd.DataFrame(
         {
-            "domain": ["sales", "unknown_domain"],
+            "L1 Domain": ["sales", "sales"],
+            "L2 Domain": ["catalog", "unknown_domain"],
+            "L3 Domain": ["operations", "finance"],
             "module": ["unknown_module", "sales_data"],
         }
     )
@@ -133,10 +137,10 @@ def test_validate_domain_reports_unapproved_domain_and_module():
     assert validate_domain(data) == [
         {
             "row": 1,
-            "column": "domain",
+            "column": "L2 Domain",
             "value": "unknown_domain",
             "severity": "error",
-            "message": "unknown_domain is not an approved domain",
+            "message": "unknown_domain is not an approved L2 Domain",
         },
         {
             "row": 0,
@@ -160,6 +164,9 @@ def test_validate_domain_accepts_column_header_variations():
             "Domain": ["sales"],
             "Glossary Domain": ["catalog"],
             "Module": ["sales_data"],
+            "L1 Domain": ["finance"],
+            "L2 Domain": ["sales"],
+            "L3 Domain": ["operations"],
         }
     )
 
@@ -171,7 +178,7 @@ def test_domain_fixture_workbooks_have_expected_results():
     invalid = pd.read_excel(FIXTURES / "invalid_domain.xlsx", sheet_name="Table List")
 
     assert validate_domain(valid) == []
-    assert len(validate_domain(invalid)) == 4
+    assert len(validate_domain(invalid)) == 2
 
 
 def test_fixture_workbooks_have_expected_validation_results():
@@ -325,6 +332,8 @@ def test_validate_cross_domain_joins_allows_tier_four_cross_domain_lineage():
             "Table Name": ["sales_table", "risk_table"],
             "Tier": [3, 4],
             "L1 Domain": ["sales", "finance"],
+            "L2 Domain": ["catalog", "sales"],
+            "L3 Domain": ["operations", "finance"],
             "Lineage": [None, "sales_table"],
         }
     )
@@ -338,6 +347,8 @@ def test_validate_cross_domain_joins_reports_forbidden_tier_three_join():
             "Table Name": ["sales_table", "risk_table"],
             "Tier": [3, 3],
             "L1 Domain": ["sales", "finance"],
+            "L2 Domain": ["catalog", "catalog"],
+            "L3 Domain": ["operations", "operations"],
             "Lineage": [None, "sales_table"],
         }
     )
@@ -359,6 +370,8 @@ def test_validate_cross_domain_joins_allows_same_domain_at_any_tier():
             "Table Name": ["sales_table_a", "sales_table_b"],
             "Tier": [3, 3],
             "L1 Domain": ["sales", "sales"],
+            "L2 Domain": ["catalog", "catalog"],
+            "L3 Domain": ["operations", "operations"],
             "Lineage": [None, "sales_table_a"],
         }
     )
@@ -372,6 +385,8 @@ def test_validate_cross_domain_joins_skips_empty_lineage():
             "Table Name": ["sales_table"],
             "Tier": [3],
             "L1 Domain": ["sales"],
+            "L2 Domain": ["catalog"],
+            "L3 Domain": ["operations"],
             "Lineage": [None],
         }
     )
@@ -385,6 +400,8 @@ def test_validate_cross_domain_joins_ignores_unknown_tables():
             "Table Name": ["risk_table"],
             "Tier": [3],
             "L1 Domain": ["finance"],
+            "L2 Domain": ["sales"],
+            "L3 Domain": ["operations"],
             "Lineage": ["missing_table"],
         }
     )
