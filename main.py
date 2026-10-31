@@ -29,26 +29,32 @@ VALIDATORS = [
 ]
 
 
-def ingest(data: pd.DataFrame, registry: RegistryClient) -> None:
+def ingest(
+    data: pd.DataFrame,
+    registry: RegistryClient,
+    table_list: pd.DataFrame | None = None,
+) -> None:
     """Register tables and fields after the complete validation succeeds."""
-    table_column = next(
-        (column for column in ("Table Name", "table_name") if column in data.columns),
-        None,
-    )
-    field_column = next(
-        (column for column in ("Field Name", "field_name") if column in data.columns),
-        None,
-    )
-    if table_column is None:
-        return
-
-    for table_name, rows in data.groupby(table_column, dropna=True):
-        columns = (
-            set(rows[field_column].dropna().astype(str))
-            if field_column is not None
-            else set()
+    datasets = [data] + ([table_list] if table_list is not None else [])
+    for dataset in datasets:
+        table_column = next(
+            (column for column in ("Table Name", "table_name") if column in dataset.columns),
+            None,
         )
-        registry.register(str(table_name), columns)
+        field_column = next(
+            (column for column in ("Field Name", "field_name") if column in dataset.columns),
+            None,
+        )
+        if table_column is None:
+            continue
+
+        for table_name, rows in dataset.groupby(table_column, dropna=True):
+            columns = (
+                set(rows[field_column].dropna().astype(str))
+                if field_column is not None
+                else set()
+            )
+            registry.register(str(table_name), columns)
     registry.save()
 
 
@@ -74,7 +80,8 @@ def main() -> None:
 
     if not any(result["severity"] == "error" for result in validation_results):
         detail = pd.read_excel(workbook, sheet_name="Table Detail")
-        ingest(detail, registry)
+        table_list = pd.read_excel(workbook, sheet_name="Table List")
+        ingest(detail, registry, table_list)
 
 
 if __name__ == "__main__":

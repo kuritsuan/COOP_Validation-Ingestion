@@ -459,11 +459,13 @@ def test_validate_existence_skips_empty_or_missing_columns(tmp_path):
 def test_ingest_updates_registry(tmp_path):
     registry = RegistryClient(tmp_path / "metadata_registry.json")
     data = pd.DataFrame({"Table Name": ["customer_orders", "customer_orders"], "Field Name": ["order_id", "customer_id"]})
-    ingest(data, registry)
+    table_list = pd.DataFrame({"Table Name": ["product_catalog"]})
+    ingest(data, registry, table_list)
     reloaded = RegistryClient(tmp_path / "metadata_registry.json")
     assert reloaded.table_exists("customer_orders")
     assert reloaded.column_exists("customer_orders", "order_id")
     assert reloaded.column_exists("customer_orders", "customer_id")
+    assert reloaded.table_exists("product_catalog")
 
 
 def test_validate_completeness_returns_list():
