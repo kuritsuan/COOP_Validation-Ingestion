@@ -282,16 +282,16 @@ The mock workbooks in `tests/fixtures/` demonstrate the expected structure:
 
 Both workbooks use the same sheet names and column headers as `template.xlsx`.
 
-## Metadata Client
+## Database Client
 
-`src/metadata_client.py` defines the abstract `MetadataClient` interface for
-future metadata-hub lookups. `FakeMetadataClient` provides an in-memory test
+`src/database_client.py` defines the abstract `DatabaseClient` interface for
+source-database lookups. `FakeDatabaseClient` provides an in-memory test
 implementation without credentials or a live service.
 
 ```python
-from src.metadata_client import FakeMetadataClient
+from src.database_client import FakeDatabaseClient
 
-client = FakeMetadataClient({"customer_orders"})
+client = FakeDatabaseClient({"customer_orders"})
 assert client.table_exists("customer_orders")
 ```
 
@@ -302,7 +302,7 @@ assert client.table_exists("customer_orders")
 ├── main.py
 ├── requirements.txt
 ├── src/
-│   ├── metadata_client.py
+│   ├── database_client.py
 │   └── validators.py
 └── tests/
 	├── fixtures/

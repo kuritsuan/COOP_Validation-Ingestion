@@ -6,7 +6,7 @@ from typing import Any
 import networkx as nx
 import pandas as pd
 
-from src.metadata_client import MetadataClient
+from src.database_client import DatabaseClient
 
 ValidationResult = list[dict[str, Any]]
 SNAKE_CASE_PATTERN = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")
@@ -272,8 +272,8 @@ def validate_cross_domain_joins(data: pd.DataFrame) -> ValidationResult:
     return errors
 
 
-def validate_existence(data: pd.DataFrame, client: MetadataClient) -> ValidationResult:
-    """Validate table and optional field references against metadata."""
+def validate_existence(data: pd.DataFrame, client: DatabaseClient) -> ValidationResult:
+    """Validate table and optional field references against the database."""
     errors: ValidationResult = []
     table_column = next(
         (column for column in ("Table Name", "table_name") if column in data.columns),
@@ -296,7 +296,7 @@ def validate_existence(data: pd.DataFrame, client: MetadataClient) -> Validation
                     "column": table_column,
                     "value": table_name,
                     "severity": "error",
-                    "message": f"Table {table_name} does not exist in metadata",
+                    "message": f"Table {table_name} does not exist in the database",
                 }
             )
             continue
@@ -310,7 +310,10 @@ def validate_existence(data: pd.DataFrame, client: MetadataClient) -> Validation
                     "column": field_column,
                     "value": field_name,
                     "severity": "error",
-                    "message": f"Column {field_name} does not exist on table {table_name}",
+                    "message": (
+                        f"Column {field_name} does not exist on table {table_name} "
+                        "in the database"
+                    ),
                 }
             )
 
