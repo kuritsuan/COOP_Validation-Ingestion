@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.database_client import DatabaseClient, FakeDatabaseClient
+from src.database_client import DatabaseClient, FakeDatabaseClient, RegistryClient
 from src.validators import (
     APPROVED_DOMAINS,
     APPROVED_MODULES,
@@ -479,6 +479,33 @@ def test_validate_existence_returns_no_errors_for_empty_data():
     client = FakeDatabaseClient(set())
 
     assert validate_existence(pd.DataFrame(), client) == []
+
+
+def test_validate_existence_warns_for_registry_table_and_column(tmp_path):
+    registry_path = tmp_path / "metadata_registry.json"
+    registry_path.write_text(
+        '{"tables": {"customer_orders": ["order_id"]}}',
+        encoding="utf-8",
+    )
+    data = pd.DataFrame({"Table Name": ["customer_orders"], "Field Name": ["order_id"]})
+    client = RegistryClient(registry_path)
+
+    assert validate_existence(data, client) == [
+        {
+            "row": 0,
+            "column": "Table Name",
+            "value": "customer_orders",
+            "severity": "warning",
+            "message": "Table customer_orders already exists in the metadata registry",
+        },
+        {
+            "row": 0,
+            "column": "Field Name",
+            "value": "order_id",
+            "severity": "warning",
+            "message": "Column order_id already exists on table customer_orders in the metadata registry",
+        },
+    ]
 
 
 def test_validate_completeness_returns_list():

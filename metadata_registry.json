@@ -1,0 +1,12 @@
+{
+  "tables": {
+    "customer_orders": [
+      "order_id",
+      "customer_id"
+    ],
+    "product_catalog": [
+      "product_id",
+      "product_name"
+    ]
+  }
+}

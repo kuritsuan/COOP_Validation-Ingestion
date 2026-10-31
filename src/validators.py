@@ -6,7 +6,7 @@ from typing import Any
 import networkx as nx
 import pandas as pd
 
-from src.database_client import DatabaseClient
+from src.database_client import DatabaseClient, RegistryClient
 
 ValidationResult = list[dict[str, Any]]
 SNAKE_CASE_PATTERN = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")
@@ -272,9 +272,14 @@ def validate_cross_domain_joins(data: pd.DataFrame) -> ValidationResult:
     return errors
 
 
-def validate_existence(data: pd.DataFrame, client: DatabaseClient) -> ValidationResult:
-    """Validate table and optional field references against the database."""
+def validate_existence(
+    data: pd.DataFrame,
+    client: DatabaseClient,
+    registry: RegistryClient | None = None,
+) -> ValidationResult:
+    """Validate source references and warn about entries already in the registry."""
     errors: ValidationResult = []
+    registry = registry or (client if isinstance(client, RegistryClient) else None)
     table_column = next(
         (column for column in ("Table Name", "table_name") if column in data.columns),
         None,
@@ -289,6 +294,17 @@ def validate_existence(data: pd.DataFrame, client: DatabaseClient) -> Validation
     for row_index, table_name in data[table_column].items():
         if _is_empty(table_name):
             continue
+        already_registered = registry is not None and registry.table_exists(table_name)
+        if already_registered:
+            errors.append(
+                {
+                    "row": row_index,
+                    "column": table_column,
+                    "value": table_name,
+                    "severity": "warning",
+                    "message": f"Table {table_name} already exists in the metadata registry",
+                }
+            )
         if not client.table_exists(table_name):
             errors.append(
                 {
@@ -303,6 +319,19 @@ def validate_existence(data: pd.DataFrame, client: DatabaseClient) -> Validation
         if field_column is None or _is_empty(data.at[row_index, field_column]):
             continue
         field_name = data.at[row_index, field_column]
+        if registry is not None and registry.column_exists(table_name, field_name):
+            errors.append(
+                {
+                    "row": row_index,
+                    "column": field_column,
+                    "value": field_name,
+                    "severity": "warning",
+                    "message": (
+                        f"Column {field_name} already exists on table {table_name} "
+                        "in the metadata registry"
+                    ),
+                }
+            )
         if not client.column_exists(table_name, field_name):
             errors.append(
                 {

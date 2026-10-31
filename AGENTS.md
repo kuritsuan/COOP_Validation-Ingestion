@@ -94,9 +94,11 @@ When writing tests, always include cases where L1, L2, and L3 differ independent
 
 ## Existence Checks
 
-- `validate_existence` checks that tables and columns referenced in the Excel file exist in the source database, not the metadata hub.
-- The metadata hub is the destination for ingestion. Its metadata does not exist yet.
-- Use the `DatabaseClient` abstract interface for all existence checks.
-- The `FakeDatabaseClient` is used for testing. It accepts a set of known table names and a dict of known columns.
+- `validate_existence` checks whether tables and columns referenced in the Excel file exist in the source database.
+- The metadata registry (`metadata_registry.json`) acts as the current state of ingested metadata.
+- If a table or column already exists in the registry, flag a **warning** (not an error).
+- If a table or column does not exist, flag an **error**.
+- The registry is updated by `main.py` after successful ingestion. The validator does not modify the registry.
+- Use the `DatabaseClient` abstract interface. `RegistryClient` reads from the registry file. `FakeDatabaseClient` is used for tests.
 - Do not assume a live database connection. Use the mock client for all tests.
 

@@ -295,6 +295,11 @@ client = FakeDatabaseClient({"customer_orders"})
 assert client.table_exists("customer_orders")
 ```
 
+The local `metadata_registry.json` file records tables and columns that have
+already been ingested. Existing entries produce warnings during existence
+validation. `main.py` updates the registry only after the complete validation
+run contains no errors; `validate_existence` never writes to the registry.
+
 ## Project Structure
 
 ```text
