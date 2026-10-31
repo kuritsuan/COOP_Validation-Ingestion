@@ -101,3 +101,11 @@ When writing tests, always include cases where L1, L2, and L3 differ independent
 - Use `RegistryClient` to read the registry file. `FakeDatabaseClient` remains available for source-database tests.
 - Do not assume a live database connection. Use the mock client for all tests.
 
+## Glossary Uniqueness
+
+- The glossary tab uses `Field Name`, `Business Term`, `Description`, and `Glossary Domain`.
+- `Glossary Domain` is a single combined value (e.g., `l1013_l2026_rmcdsd`), not L1/L2/L3.
+- `validate_glossary_uniqueness` checks that each business term appears at most once within a glossary domain.
+- Do not validate glossary rows against `Table Detail`.
+- Do not compare glossary domains against L1/L2/L3.
+

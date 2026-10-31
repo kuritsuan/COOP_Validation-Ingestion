@@ -560,5 +560,66 @@ def test_validate_glossary_uniqueness_returns_list():
     assert isinstance(validate_glossary_uniqueness(pd.DataFrame()), list)
 
 
+def test_validate_glossary_uniqueness_accepts_unique_terms():
+    data = pd.DataFrame(
+        {
+            "Field Name": ["order_id", "customer_id"],
+            "Business Term": ["Order ID", "Customer ID"],
+            "Description": ["Order identifier", "Customer identifier"],
+            "Glossary Domain": ["l1013_l2026_rmcdsd", "l1013_l2026_rmcdsd"],
+        }
+    )
+
+    assert validate_glossary_uniqueness(data) == []
+
+
+def test_validate_glossary_uniqueness_reports_duplicate_terms_in_domain():
+    data = pd.DataFrame(
+        {
+            "Field Name": ["order_id", "order_number", "customer_id"],
+            "Business Term": ["Order ID", "Order ID", "Order ID"],
+            "Description": ["First", "Second", "Other domain"],
+            "Glossary Domain": ["l1013_l2026_rmcdsd", "l1013_l2026_rmcdsd", "other_domain"],
+        }
+    )
+
+    assert validate_glossary_uniqueness(data) == [
+        {
+            "row": 0,
+            "column": "Business Term",
+            "value": "Order ID",
+            "severity": "error",
+            "message": "Glossary term Order ID appears more than once in domain l1013_l2026_rmcdsd",
+        },
+        {
+            "row": 1,
+            "column": "Business Term",
+            "value": "Order ID",
+            "severity": "error",
+            "message": "Glossary term Order ID appears more than once in domain l1013_l2026_rmcdsd",
+        },
+    ]
+
+
+def test_validate_glossary_uniqueness_allows_same_term_in_different_domains():
+    data = pd.DataFrame(
+        {
+            "Business Term": ["Order ID", "Order ID"],
+            "Glossary Domain": ["sales_domain", "risk_domain"],
+        }
+    )
+
+    assert validate_glossary_uniqueness(data) == []
+
+
+def test_validate_glossary_uniqueness_handles_empty_data():
+    assert validate_glossary_uniqueness(pd.DataFrame()) == []
+
+
+def test_validate_glossary_uniqueness_handles_missing_columns():
+    assert validate_glossary_uniqueness(pd.DataFrame({"Business Term": ["Order ID"]})) == []
+    assert validate_glossary_uniqueness(pd.DataFrame({"Glossary Domain": ["sales_domain"]})) == []
+
+
 def test_validate_data_dictionary_consistency_returns_list():
     assert isinstance(validate_data_dictionary_consistency(pd.DataFrame()), list)

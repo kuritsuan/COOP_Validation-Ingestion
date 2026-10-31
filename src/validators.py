@@ -390,8 +390,38 @@ def validate_completeness(
 
 
 def validate_glossary_uniqueness(data: pd.DataFrame) -> ValidationResult:
-    """Validate glossary term uniqueness within each domain."""
-    return []
+    """Validate that each business term appears once within a glossary domain."""
+    term_column = next(
+        (
+            column
+            for column in ("Business Term", "Glossary Term", "Term", "business_term", "glossary_term")
+            if column in data.columns
+        ),
+        None,
+    )
+    domain_column = next(
+        (column for column in ("Glossary Domain", "glossary_domain", "Domain") if column in data.columns),
+        None,
+    )
+    if term_column is None or domain_column is None:
+        return []
+
+    errors: ValidationResult = []
+    grouped = data.groupby([domain_column, term_column], dropna=False, sort=False)
+    for (domain, term), rows in grouped:
+        if _is_empty(domain) or _is_empty(term) or len(rows) <= 1:
+            continue
+        for row_index in rows.index:
+            errors.append(
+                {
+                    "row": row_index,
+                    "column": term_column,
+                    "value": term,
+                    "severity": "error",
+                    "message": f"Glossary term {term} appears more than once in domain {domain}",
+                }
+            )
+    return errors
 
 
 def validate_data_dictionary_consistency(data: pd.DataFrame) -> ValidationResult:
