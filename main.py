@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.database_client import FakeDatabaseClient, RegistryClient
+from src.database_client import RegistryClient
 from src.validators import (
     validate_completeness,
     validate_cross_domain_joins,
@@ -29,6 +29,29 @@ VALIDATORS = [
 ]
 
 
+def ingest(data: pd.DataFrame, registry: RegistryClient) -> None:
+    """Register tables and fields after the complete validation succeeds."""
+    table_column = next(
+        (column for column in ("Table Name", "table_name") if column in data.columns),
+        None,
+    )
+    field_column = next(
+        (column for column in ("Field Name", "field_name") if column in data.columns),
+        None,
+    )
+    if table_column is None:
+        return
+
+    for table_name, rows in data.groupby(table_column, dropna=True):
+        columns = (
+            set(rows[field_column].dropna().astype(str))
+            if field_column is not None
+            else set()
+        )
+        registry.register(str(table_name), columns)
+    registry.save()
+
+
 def main() -> None:
     """Load the template, run every validator for every sheet, and print results."""
     workbook_path = Path(__file__).with_name("template.xlsx")
@@ -39,15 +62,11 @@ def main() -> None:
     for sheet_name in workbook.sheet_names:
         data = pd.read_excel(workbook, sheet_name=sheet_name)
         print(f"{sheet_name}:")
-        database_client = FakeDatabaseClient(
-            set(data.get("Table Name", pd.Series(dtype=str)).dropna()),
-            {},
-        )
         for validator in VALIDATORS:
             if validator.__name__ == "validate_completeness":
                 result = validator(data, pd.read_excel(workbook, sheet_name="constraints"))
             elif validator.__name__ == "validate_existence":
-                result = validator(data, database_client, registry)
+                result = validator(data, registry)
             else:
                 result = validator(data)
             validation_results.extend(result)
@@ -55,10 +74,7 @@ def main() -> None:
 
     if not any(result["severity"] == "error" for result in validation_results):
         detail = pd.read_excel(workbook, sheet_name="Table Detail")
-        for table_name, rows in detail.groupby("Table Name", dropna=True):
-            columns = set(rows["Field Name"].dropna().astype(str))
-            registry.register(table_name, columns)
-        registry.save()
+        ingest(detail, registry)
 
 
 if __name__ == "__main__":

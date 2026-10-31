@@ -5,6 +5,7 @@ from pathlib import Path
 import pandas as pd
 
 from src.database_client import DatabaseClient, FakeDatabaseClient, RegistryClient
+from main import ingest
 from src.validators import (
     APPROVED_DOMAINS,
     APPROVED_MODULES,
@@ -421,91 +422,48 @@ def test_cross_domain_fixture_workbooks_have_expected_results():
     assert len(validate_cross_domain_joins(invalid)) == 1
 
 
-def test_validate_existence_returns_list():
-    assert isinstance(validate_existence(pd.DataFrame(), FakeDatabaseClient(set())), list)
-
-
-def test_validate_existence_accepts_existing_tables_and_columns():
-    data = pd.DataFrame(
-        {
-            "Table Name": ["customer_orders", "customer_orders"],
-            "Field Name": ["order_id", "customer_id"],
-        }
-    )
-    client = FakeDatabaseClient(
-        {"customer_orders"},
-        {"customer_orders": {"order_id", "customer_id"}},
-    )
-
+def test_validate_existence_accepts_current_file_lineage(tmp_path):
+    registry_path = tmp_path / "metadata_registry.json"
+    data = pd.DataFrame({"Table Name": ["customer_orders", "product_catalog"], "Lineage": [None, "customer_orders"]})
+    client = RegistryClient(registry_path)
     assert validate_existence(data, client) == []
 
 
-def test_validate_existence_reports_missing_table():
-    data = pd.DataFrame({"Table Name": ["missing_orders"]})
-    client = FakeDatabaseClient(set())
-
-    assert validate_existence(data, client) == [
-        {
-            "row": 0,
-            "column": "Table Name",
-            "value": "missing_orders",
-            "severity": "error",
-            "message": "Table missing_orders does not exist in the database",
-        }
-    ]
-
-
-def test_validate_existence_reports_missing_column():
-    data = pd.DataFrame(
-        {"Table Name": ["customer_orders"], "Field Name": ["missing_id"]}
-    )
-    client = FakeDatabaseClient(
-        {"customer_orders"},
-        {"customer_orders": {"order_id"}},
-    )
-
-    assert validate_existence(data, client) == [
-        {
-            "row": 0,
-            "column": "Field Name",
-            "value": "missing_id",
-            "severity": "error",
-            "message": "Column missing_id does not exist on table customer_orders in the database",
-        }
-    ]
-
-
-def test_validate_existence_returns_no_errors_for_empty_data():
-    client = FakeDatabaseClient(set())
-
-    assert validate_existence(pd.DataFrame(), client) == []
-
-
-def test_validate_existence_warns_for_registry_table_and_column(tmp_path):
+def test_validate_existence_accepts_registry_lineage(tmp_path):
     registry_path = tmp_path / "metadata_registry.json"
-    registry_path.write_text(
-        '{"tables": {"customer_orders": ["order_id"]}}',
-        encoding="utf-8",
-    )
-    data = pd.DataFrame({"Table Name": ["customer_orders"], "Field Name": ["order_id"]})
-    client = RegistryClient(registry_path)
+    registry_path.write_text('{"tables": {"customer_orders": []}}', encoding="utf-8")
+    data = pd.DataFrame({"Table Name": ["product_catalog"], "Lineage": ["customer_orders"]})
+    assert validate_existence(data, RegistryClient(registry_path)) == []
 
-    assert validate_existence(data, client) == [
+
+def test_validate_existence_reports_missing_lineage(tmp_path):
+    data = pd.DataFrame({"Table Name": ["product_catalog"], "Lineage": ["missing_table"]})
+    assert validate_existence(data, RegistryClient(tmp_path / "metadata_registry.json")) == [
         {
             "row": 0,
-            "column": "Table Name",
-            "value": "customer_orders",
-            "severity": "warning",
-            "message": "Table customer_orders already exists in the metadata registry",
-        },
-        {
-            "row": 0,
-            "column": "Field Name",
-            "value": "order_id",
-            "severity": "warning",
-            "message": "Column order_id already exists on table customer_orders in the metadata registry",
-        },
+            "column": "Lineage",
+            "value": "missing_table",
+            "severity": "error",
+            "message": "Lineage reference missing_table does not exist in the current file or the metadata registry",
+        }
     ]
+
+
+def test_validate_existence_skips_empty_or_missing_columns(tmp_path):
+    registry = RegistryClient(tmp_path / "metadata_registry.json")
+    assert validate_existence(pd.DataFrame({"Table Name": ["table_a"], "Lineage": [None]}), registry) == []
+    assert validate_existence(pd.DataFrame({"Table Name": ["table_a"]}), registry) == []
+    assert validate_existence(pd.DataFrame({"Lineage": ["missing_table"]}), registry) == []
+
+
+def test_ingest_updates_registry(tmp_path):
+    registry = RegistryClient(tmp_path / "metadata_registry.json")
+    data = pd.DataFrame({"Table Name": ["customer_orders", "customer_orders"], "Field Name": ["order_id", "customer_id"]})
+    ingest(data, registry)
+    reloaded = RegistryClient(tmp_path / "metadata_registry.json")
+    assert reloaded.table_exists("customer_orders")
+    assert reloaded.column_exists("customer_orders", "order_id")
+    assert reloaded.column_exists("customer_orders", "customer_id")
 
 
 def test_validate_completeness_returns_list():

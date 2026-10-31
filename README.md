@@ -296,9 +296,10 @@ assert client.table_exists("customer_orders")
 ```
 
 The local `metadata_registry.json` file records tables and columns that have
-already been ingested. Existing entries produce warnings during existence
-validation. `main.py` updates the registry only after the complete validation
-run contains no errors; `validate_existence` never writes to the registry.
+already been ingested. Existence validation checks only the semicolon-separated
+`Lineage` references and accepts a reference found either in the current file
+or in this registry. `main.py` updates the registry only after the complete
+validation run contains no errors; `validate_existence` never writes to it.
 
 ## Project Structure
 

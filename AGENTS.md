@@ -94,11 +94,10 @@ When writing tests, always include cases where L1, L2, and L3 differ independent
 
 ## Existence Checks
 
-- `validate_existence` checks whether tables and columns referenced in the Excel file exist in the source database.
-- The metadata registry (`metadata_registry.json`) acts as the current state of ingested metadata.
-- If a table or column already exists in the registry, flag a **warning** (not an error).
-- If a table or column does not exist, flag an **error**.
-- The registry is updated by `main.py` after successful ingestion. The validator does not modify the registry.
-- Use the `DatabaseClient` abstract interface. `RegistryClient` reads from the registry file. `FakeDatabaseClient` is used for tests.
+- `validate_existence` checks Lineage references only.
+- A Lineage reference is valid if it exists in the current file or the metadata registry.
+- The `ingest` function in `main.py` updates the registry after successful validation.
+- The validator only reads from the registry and never writes to it.
+- Use `RegistryClient` to read the registry file. `FakeDatabaseClient` remains available for source-database tests.
 - Do not assume a live database connection. Use the mock client for all tests.
 
