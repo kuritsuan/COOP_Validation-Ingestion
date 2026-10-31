@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.metadata_client import FakeMetadataClient, MetadataClient
+from src.database_client import DatabaseClient, FakeDatabaseClient, RegistryClient
+from main import ingest
 from src.validators import (
     APPROVED_DOMAINS,
     APPROVED_MODULES,
@@ -114,7 +115,9 @@ def test_validate_naming_convention_accepts_template_column_headers():
 def test_validate_domain_accepts_all_approved_values():
     data = pd.DataFrame(
         {
-            "domain": sorted(APPROVED_DOMAINS),
+            "L1 Domain": sorted(APPROVED_DOMAINS),
+            "L2 Domain": ["catalog", "finance", "operations", "sales"],
+            "L3 Domain": ["operations", "sales", "finance", "catalog"],
             "module": sorted(APPROVED_MODULES),
         }
     )
@@ -125,7 +128,9 @@ def test_validate_domain_accepts_all_approved_values():
 def test_validate_domain_reports_unapproved_domain_and_module():
     data = pd.DataFrame(
         {
-            "domain": ["sales", "unknown_domain"],
+            "L1 Domain": ["sales", "sales"],
+            "L2 Domain": ["catalog", "unknown_domain"],
+            "L3 Domain": ["operations", "finance"],
             "module": ["unknown_module", "sales_data"],
         }
     )
@@ -133,10 +138,10 @@ def test_validate_domain_reports_unapproved_domain_and_module():
     assert validate_domain(data) == [
         {
             "row": 1,
-            "column": "domain",
+            "column": "L2 Domain",
             "value": "unknown_domain",
             "severity": "error",
-            "message": "unknown_domain is not an approved domain",
+            "message": "unknown_domain is not an approved L2 Domain",
         },
         {
             "row": 0,
@@ -160,6 +165,9 @@ def test_validate_domain_accepts_column_header_variations():
             "Domain": ["sales"],
             "Glossary Domain": ["catalog"],
             "Module": ["sales_data"],
+            "L1 Domain": ["finance"],
+            "L2 Domain": ["sales"],
+            "L3 Domain": ["operations"],
         }
     )
 
@@ -171,7 +179,7 @@ def test_domain_fixture_workbooks_have_expected_results():
     invalid = pd.read_excel(FIXTURES / "invalid_domain.xlsx", sheet_name="Table List")
 
     assert validate_domain(valid) == []
-    assert len(validate_domain(invalid)) == 4
+    assert len(validate_domain(invalid)) == 2
 
 
 def test_fixture_workbooks_have_expected_validation_results():
@@ -184,16 +192,20 @@ def test_fixture_workbooks_have_expected_validation_results():
     assert len(validate_naming_convention(invalid_detail)) == 7
 
 
-def test_metadata_client_is_abstract():
-    assert MetadataClient.__abstractmethods__ == {"table_exists", "column_exists"}
+def test_database_client_is_abstract():
+    assert DatabaseClient.__abstractmethods__ == {"table_exists", "column_exists"}
 
 
-def test_fake_metadata_client_checks_existing_tables():
-    client = FakeMetadataClient({"customer_orders"})
+def test_fake_database_client_checks_existing_tables():
+    client = FakeDatabaseClient(
+        {"customer_orders"},
+        {"customer_orders": {"order_id"}},
+    )
 
     assert client.table_exists("customer_orders") is True
     assert client.table_exists("missing_orders") is False
-    assert client.column_exists("customer_orders", "order_id") is False
+    assert client.column_exists("customer_orders", "order_id") is True
+    assert client.column_exists("customer_orders", "missing_id") is False
 
 
 def test_validate_domain_returns_list():
@@ -319,8 +331,141 @@ def test_validate_cross_domain_joins_returns_list():
     assert isinstance(validate_cross_domain_joins(pd.DataFrame()), list)
 
 
-def test_validate_existence_returns_list():
-    assert isinstance(validate_existence(pd.DataFrame()), list)
+def test_validate_cross_domain_joins_allows_tier_four_cross_domain_lineage():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["sales_table", "risk_table"],
+            "Tier": [3, 4],
+            "L1 Domain": ["sales", "finance"],
+            "L2 Domain": ["catalog", "sales"],
+            "L3 Domain": ["operations", "finance"],
+            "Lineage": [None, "sales_table"],
+        }
+    )
+
+    assert validate_cross_domain_joins(data) == []
+
+
+def test_validate_cross_domain_joins_reports_forbidden_tier_three_join():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["sales_table", "risk_table"],
+            "Tier": [3, 3],
+            "L1 Domain": ["sales", "finance"],
+            "L2 Domain": ["catalog", "catalog"],
+            "L3 Domain": ["operations", "operations"],
+            "Lineage": [None, "sales_table"],
+        }
+    )
+
+    assert validate_cross_domain_joins(data) == [
+        {
+            "row": 1,
+            "column": "Lineage",
+            "value": "sales_table",
+            "severity": "error",
+            "message": "risk_table (tier 3) cannot join across domains with sales_table",
+        }
+    ]
+
+
+def test_validate_cross_domain_joins_allows_same_domain_at_any_tier():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["sales_table_a", "sales_table_b"],
+            "Tier": [3, 3],
+            "L1 Domain": ["sales", "sales"],
+            "L2 Domain": ["catalog", "catalog"],
+            "L3 Domain": ["operations", "operations"],
+            "Lineage": [None, "sales_table_a"],
+        }
+    )
+
+    assert validate_cross_domain_joins(data) == []
+
+
+def test_validate_cross_domain_joins_skips_empty_lineage():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["sales_table"],
+            "Tier": [3],
+            "L1 Domain": ["sales"],
+            "L2 Domain": ["catalog"],
+            "L3 Domain": ["operations"],
+            "Lineage": [None],
+        }
+    )
+
+    assert validate_cross_domain_joins(data) == []
+
+
+def test_validate_cross_domain_joins_ignores_unknown_tables():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["risk_table"],
+            "Tier": [3],
+            "L1 Domain": ["finance"],
+            "L2 Domain": ["sales"],
+            "L3 Domain": ["operations"],
+            "Lineage": ["missing_table"],
+        }
+    )
+
+    assert validate_cross_domain_joins(data) == []
+
+
+def test_cross_domain_fixture_workbooks_have_expected_results():
+    valid = pd.read_excel(FIXTURES / "valid_cross_domain.xlsx", sheet_name="Table List")
+    invalid = pd.read_excel(FIXTURES / "invalid_cross_domain.xlsx", sheet_name="Table List")
+
+    assert validate_cross_domain_joins(valid) == []
+    assert len(validate_cross_domain_joins(invalid)) == 1
+
+
+def test_validate_existence_accepts_current_file_lineage(tmp_path):
+    registry_path = tmp_path / "metadata_registry.json"
+    data = pd.DataFrame({"Table Name": ["customer_orders", "product_catalog"], "Lineage": [None, "customer_orders"]})
+    client = RegistryClient(registry_path)
+    assert validate_existence(data, client) == []
+
+
+def test_validate_existence_accepts_registry_lineage(tmp_path):
+    registry_path = tmp_path / "metadata_registry.json"
+    registry_path.write_text('{"tables": {"customer_orders": []}}', encoding="utf-8")
+    data = pd.DataFrame({"Table Name": ["product_catalog"], "Lineage": ["customer_orders"]})
+    assert validate_existence(data, RegistryClient(registry_path)) == []
+
+
+def test_validate_existence_reports_missing_lineage(tmp_path):
+    data = pd.DataFrame({"Table Name": ["product_catalog"], "Lineage": ["missing_table"]})
+    assert validate_existence(data, RegistryClient(tmp_path / "metadata_registry.json")) == [
+        {
+            "row": 0,
+            "column": "Lineage",
+            "value": "missing_table",
+            "severity": "error",
+            "message": "Lineage reference missing_table does not exist in the current file or the metadata registry",
+        }
+    ]
+
+
+def test_validate_existence_skips_empty_or_missing_columns(tmp_path):
+    registry = RegistryClient(tmp_path / "metadata_registry.json")
+    assert validate_existence(pd.DataFrame({"Table Name": ["table_a"], "Lineage": [None]}), registry) == []
+    assert validate_existence(pd.DataFrame({"Table Name": ["table_a"]}), registry) == []
+    assert validate_existence(pd.DataFrame({"Lineage": ["missing_table"]}), registry) == []
+
+
+def test_ingest_updates_registry(tmp_path):
+    registry = RegistryClient(tmp_path / "metadata_registry.json")
+    data = pd.DataFrame({"Table Name": ["customer_orders", "customer_orders"], "Field Name": ["order_id", "customer_id"]})
+    table_list = pd.DataFrame({"Table Name": ["product_catalog"]})
+    ingest(data, registry, table_list)
+    reloaded = RegistryClient(tmp_path / "metadata_registry.json")
+    assert reloaded.table_exists("customer_orders")
+    assert reloaded.column_exists("customer_orders", "order_id")
+    assert reloaded.column_exists("customer_orders", "customer_id")
+    assert reloaded.table_exists("product_catalog")
 
 
 def test_validate_completeness_returns_list():

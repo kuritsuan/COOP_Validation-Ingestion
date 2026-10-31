@@ -177,6 +177,60 @@ Expected output for a table participating in the cycle:
 ]
 ```
 
+## Validation Rule: Cross-Domain Joins
+
+Cross-domain join validation checks `Lineage` references on the `Table List`
+worksheet using `L1 Domain`, `L2 Domain`, and `L3 Domain` independently. A join
+is cross-domain when any level differs between the two tables. It is allowed
+only when the referencing table is tier 4. Same-domain joins, where all three
+levels match, are allowed at any tier. The three levels do not need to match
+each other within a table. References to tables outside the current file and
+empty lineage values are skipped.
+
+Multiple upstream tables use semicolon-separated names:
+
+```text
+Lineage: table_b;table_a;table_c
+```
+
+Example valid cross-domain join:
+
+```text
+Table Name: finance_report
+Tier: 4
+L1 Domain: finance
+Lineage: sales_table
+```
+
+Example invalid cross-domain join:
+
+```text
+Table Name: finance_staging
+Tier: 3
+L1 Domain: finance
+Lineage: sales_table
+```
+
+Expected output:
+
+```python
+[
+	{
+		"row": 1,
+		"column": "Lineage",
+		"value": "sales_table",
+		"severity": "error",
+		"message": "finance_staging (tier 3) cannot join across domains with sales_table",
+	}
+]
+```
+
+Worksheet reference:
+
+| Worksheet | Applicable columns |
+| --- | --- |
+| `Table List` | `Table Name`, `Tier`, `L1 Domain`, `Lineage` |
+
 ## Validation Rule: Completeness
 
 Completeness validation checks required fields using the `constraints` worksheet
@@ -228,18 +282,24 @@ The mock workbooks in `tests/fixtures/` demonstrate the expected structure:
 
 Both workbooks use the same sheet names and column headers as `template.xlsx`.
 
-## Metadata Client
+## Database Client
 
-`src/metadata_client.py` defines the abstract `MetadataClient` interface for
-future metadata-hub lookups. `FakeMetadataClient` provides an in-memory test
+`src/database_client.py` defines the abstract `DatabaseClient` interface for
+source-database lookups. `FakeDatabaseClient` provides an in-memory test
 implementation without credentials or a live service.
 
 ```python
-from src.metadata_client import FakeMetadataClient
+from src.database_client import FakeDatabaseClient
 
-client = FakeMetadataClient({"customer_orders"})
+client = FakeDatabaseClient({"customer_orders"})
 assert client.table_exists("customer_orders")
 ```
+
+The local `metadata_registry.json` file records tables and columns that have
+already been ingested. Existence validation checks only the semicolon-separated
+`Lineage` references and accepts a reference found either in the current file
+or in this registry. `main.py` updates the registry only after the complete
+validation run contains no errors; `validate_existence` never writes to it.
 
 ## Project Structure
 
@@ -248,7 +308,7 @@ assert client.table_exists("customer_orders")
 ├── main.py
 ├── requirements.txt
 ├── src/
-│   ├── metadata_client.py
+│   ├── database_client.py
 │   └── validators.py
 └── tests/
 	├── fixtures/

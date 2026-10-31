@@ -81,3 +81,23 @@ def test_naming_convention_validation():
     # Actual output
     actual_errors = validate_naming_convention(input_data)
     assert actual_errors == expected_errors
+
+## Domain Handling (L1, L2, L3)
+
+The Excel template contains three independent domain levels: `L1 Domain`, `L2 Domain`, and `L3 Domain`. Each level can belong to a different domain. They are not a hierarchy.
+
+- **Cross-domain joins:** A join is cross-domain if any of the three levels (L1, L2, or L3) differs between the two tables. Only T4 tables are allowed to join across domains.
+- **Domain validation:** Each level should be checked independently against approved lists.
+- **Glossary uniqueness and data dictionary consistency:** These functions are not yet implemented. They are placeholders and should be left as-is for now.
+
+When writing tests, always include cases where L1, L2, and L3 differ independently. Do not assume that L2 must equal L1 or L3.
+
+## Existence Checks
+
+- `validate_existence` checks Lineage references only.
+- A Lineage reference is valid if it exists in the current file or the metadata registry.
+- The `ingest` function in `main.py` updates the registry after successful validation.
+- The validator only reads from the registry and never writes to it.
+- Use `RegistryClient` to read the registry file. `FakeDatabaseClient` remains available for source-database tests.
+- Do not assume a live database connection. Use the mock client for all tests.
+
