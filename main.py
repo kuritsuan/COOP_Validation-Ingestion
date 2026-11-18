@@ -5,6 +5,7 @@ from pathlib import Path
 import pandas as pd
 
 from src.database_client import RegistryClient
+from src.report import generate_report, run_all_validators
 from src.validators import (
     validate_completeness,
     validate_cross_domain_joins,
@@ -76,40 +77,23 @@ def ingest_glossary(glossary: pd.DataFrame, registry: RegistryClient) -> None:
 
 
 def main() -> None:
-    """Load the template, run every validator for every sheet, and print results."""
+    """Run validation, write a report, and ingest only when no errors exist."""
     workbook_path = Path(__file__).with_name("template.xlsx")
+    output_path = Path(__file__).with_name("validation_report.xlsx")
+    errors = run_all_validators(workbook_path)
+    for error in errors:
+        print(error)
+
+    generate_report(workbook_path, errors, output_path)
+    if errors:
+        return
+
     workbook = pd.ExcelFile(workbook_path)
     registry = RegistryClient(Path(__file__).with_name("metadata_registry.json"))
-    validation_results: list[dict[str, object]] = []
-
-    for sheet_name in workbook.sheet_names:
-        data = pd.read_excel(workbook, sheet_name=sheet_name)
-        print(f"{sheet_name}:")
-        for validator in VALIDATORS:
-            if validator.__name__ == "validate_completeness":
-                result = validator(data, pd.read_excel(workbook, sheet_name="constraints"))
-            elif validator.__name__ == "validate_existence":
-                result = validator(data, registry)
-            elif validator.__name__ == "validate_data_dictionary_consistency":
-                result = (
-                    validator(
-                        pd.read_excel(workbook, sheet_name="Table Detail"),
-                        pd.read_excel(workbook, sheet_name="Glossary"),
-                        registry,
-                    )
-                    if sheet_name == "Table Detail"
-                    else []
-                )
-            else:
-                result = validator(data)
-            validation_results.extend(result)
-            print(f"  {validator.__name__}: {result}")
-
-    if not any(result["severity"] == "error" for result in validation_results):
-        detail = pd.read_excel(workbook, sheet_name="Table Detail")
-        table_list = pd.read_excel(workbook, sheet_name="Table List")
-        ingest(detail, registry, table_list)
-        ingest_glossary(pd.read_excel(workbook, sheet_name="Glossary"), registry)
+    detail = pd.read_excel(workbook, sheet_name="Table Detail")
+    table_list = pd.read_excel(workbook, sheet_name="Table List")
+    ingest(detail, registry, table_list)
+    ingest_glossary(pd.read_excel(workbook, sheet_name="Glossary"), registry)
 
 
 if __name__ == "__main__":

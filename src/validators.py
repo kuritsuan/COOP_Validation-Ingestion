@@ -93,6 +93,7 @@ def validate_naming_convention(data: pd.DataFrame) -> ValidationResult:
                             "column": result_column,
                             "value": value,
                             "severity": "error",
+                            "error_code": "N01",
                             "message": f"{result_column} must use lowercase snake_case",
                         }
                     )
@@ -126,6 +127,7 @@ def validate_domain(data: pd.DataFrame) -> ValidationResult:
                         "column": result_column,
                         "value": value,
                         "severity": "error",
+                        "error_code": "D01",
                         "message": f"{value} is not an approved {result_column}",
                     }
                 )
@@ -186,6 +188,7 @@ def validate_dependencies(data: pd.DataFrame) -> ValidationResult:
                 "column": column,
                 "value": raw_value,
                 "severity": "error",
+                "error_code": "DEP01",
                 "message": (
                     f"{table_name} (tier {table_tier}) cannot depend on "
                     f"{dependency} (tier {dependency_tier})"
@@ -203,6 +206,7 @@ def validate_dependencies(data: pd.DataFrame) -> ValidationResult:
                 "column": table_column,
                 "value": table_name,
                 "severity": "error",
+                "error_code": "DEP01",
                 "message": f"{table_name} participates in a circular dependency",
             }
         )
@@ -262,6 +266,7 @@ def validate_cross_domain_joins(data: pd.DataFrame) -> ValidationResult:
                     "column": lineage_column,
                     "value": raw_lineage,
                     "severity": "error",
+                    "error_code": "X01",
                     "message": (
                         f"{table_name} (tier {table_tier}) cannot join across domains "
                         f"with {dependency}"
@@ -299,6 +304,7 @@ def validate_existence(data: pd.DataFrame, registry: RegistryClient) -> Validati
                     "column": lineage_column,
                     "value": dependency,
                     "severity": "error",
+                    "error_code": "EX01",
                     "message": (
                         f"Lineage reference {dependency} does not exist in the current file "
                         "or the metadata registry"
@@ -382,6 +388,7 @@ def validate_completeness(
                         "column": data_column,
                         "value": None,
                         "severity": "error",
+                        "error_code": "C01",
                         "message": f"{data_column} is required",
                     }
                 )
@@ -418,6 +425,7 @@ def validate_glossary_uniqueness(data: pd.DataFrame) -> ValidationResult:
                     "column": term_column,
                     "value": term,
                     "severity": "error",
+                    "error_code": "G01",
                     "message": f"Glossary term {term} appears more than once in domain {domain}",
                 }
             )
@@ -444,6 +452,7 @@ def _consistency_error(
         "column": column,
         "value": actual,
         "severity": "error",
+        "error_code": "DD01",
         "message": (
             f"Field {field_name} has inconsistent {column} in domain {domain}. "
             f"Expected: {expected}, Found: {actual}"

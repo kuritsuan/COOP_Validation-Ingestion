@@ -1,11 +1,13 @@
 """Tests for the validator interfaces and naming convention rule."""
 
 from pathlib import Path
+import shutil
 
 import pandas as pd
 
 from src.database_client import DatabaseClient, FakeDatabaseClient, RegistryClient
 from main import ingest, ingest_glossary
+from src.report import generate_report, get_error_code, run_all_validators
 from src.validators import (
     APPROVED_DOMAINS,
     APPROVED_MODULES,
@@ -50,6 +52,7 @@ def test_validate_naming_convention_reports_invalid_table_and_field_names():
             "column": "table_name",
             "value": "customer orders",
             "severity": "error",
+            "error_code": "N01",
             "message": "table_name must use lowercase snake_case",
         },
         {
@@ -57,6 +60,7 @@ def test_validate_naming_convention_reports_invalid_table_and_field_names():
             "column": "table_name",
             "value": "CustomerOrders",
             "severity": "error",
+            "error_code": "N01",
             "message": "table_name must use lowercase snake_case",
         },
         {
@@ -64,6 +68,7 @@ def test_validate_naming_convention_reports_invalid_table_and_field_names():
             "column": "table_name",
             "value": "customer-orders",
             "severity": "error",
+            "error_code": "N01",
             "message": "table_name must use lowercase snake_case",
         },
         {
@@ -71,6 +76,7 @@ def test_validate_naming_convention_reports_invalid_table_and_field_names():
             "column": "table_name",
             "value": "customer.orders.extra",
             "severity": "error",
+            "error_code": "N01",
             "message": "table_name must use lowercase snake_case",
         },
     ]
@@ -141,6 +147,7 @@ def test_validate_domain_reports_unapproved_domain_and_module():
             "column": "L2 Domain",
             "value": "unknown_domain",
             "severity": "error",
+            "error_code": "D01",
             "message": "unknown_domain is not an approved L2 Domain",
         },
         {
@@ -148,6 +155,7 @@ def test_validate_domain_reports_unapproved_domain_and_module():
             "column": "module",
             "value": "unknown_module",
             "severity": "error",
+            "error_code": "D01",
             "message": "unknown_module is not an approved module",
         },
     ]
@@ -255,6 +263,7 @@ def test_validate_dependencies_reports_tier_violation():
             "column": "Lineage",
             "value": "table_b",
             "severity": "error",
+            "error_code": "DEP01",
             "message": "table_a (tier 3) cannot depend on table_b (tier 4)",
         }
     ]
@@ -364,6 +373,7 @@ def test_validate_cross_domain_joins_reports_forbidden_tier_three_join():
             "column": "Lineage",
             "value": "sales_table",
             "severity": "error",
+            "error_code": "X01",
             "message": "risk_table (tier 3) cannot join across domains with sales_table",
         }
     ]
@@ -444,6 +454,7 @@ def test_validate_existence_reports_missing_lineage(tmp_path):
             "column": "Lineage",
             "value": "missing_table",
             "severity": "error",
+            "error_code": "EX01",
             "message": "Lineage reference missing_table does not exist in the current file or the metadata registry",
         }
     ]
@@ -521,6 +532,7 @@ def test_validate_completeness_reports_missing_required_values():
             "column": "Table Name",
             "value": None,
             "severity": "error",
+            "error_code": "C01",
             "message": "Table Name is required",
         },
         {
@@ -528,6 +540,7 @@ def test_validate_completeness_reports_missing_required_values():
             "column": "Tier",
             "value": None,
             "severity": "error",
+            "error_code": "C01",
             "message": "Tier is required",
         },
     ]
@@ -589,6 +602,7 @@ def test_validate_glossary_uniqueness_reports_duplicate_terms_in_domain():
             "column": "Business Term",
             "value": "Order ID",
             "severity": "error",
+            "error_code": "G01",
             "message": "Glossary term Order ID appears more than once in domain l1013_l2026_rmcdsd",
         },
         {
@@ -596,6 +610,7 @@ def test_validate_glossary_uniqueness_reports_duplicate_terms_in_domain():
             "column": "Business Term",
             "value": "Order ID",
             "severity": "error",
+            "error_code": "G01",
             "message": "Glossary term Order ID appears more than once in domain l1013_l2026_rmcdsd",
         },
     ]
@@ -673,3 +688,40 @@ def test_ingest_glossary_updates_registry(tmp_path):
     assert RegistryClient(tmp_path / "registry.json").get_glossary("order_id", "sales_catalog_operations") == {
         "business_term": "Order ID", "description": "Identifier"
     }
+
+
+def test_get_error_code_returns_validator_code():
+    assert get_error_code({"error_code": "N01"}) == "N01"
+
+
+def test_run_all_validators_collects_mixed_fixture_errors(tmp_path):
+    workbook_path = tmp_path / "invalid_mixed.xlsx"
+    shutil.copy(FIXTURES / "invalid_mixed.xlsx", workbook_path)
+    errors = run_all_validators(workbook_path)
+
+    assert errors
+    assert {error["sheet"] for error in errors} >= {"Table List", "Table Detail", "Glossary"}
+    assert {error["error_code"] for error in errors} >= {"N01", "DEP01", "X01", "C01", "G01", "DD01"}
+
+
+def test_generate_report_highlights_and_adds_error_columns(tmp_path):
+    workbook_path = tmp_path / "invalid_mixed.xlsx"
+    output_path = tmp_path / "validation_report.xlsx"
+    shutil.copy(FIXTURES / "invalid_mixed.xlsx", workbook_path)
+    errors = run_all_validators(workbook_path)
+    generate_report(workbook_path, errors, output_path)
+
+    from openpyxl import load_workbook
+
+    workbook = load_workbook(output_path)
+    for sheet_name in ("Table List", "Table Detail", "Glossary"):
+        worksheet = workbook[sheet_name]
+        headers = [cell.value for cell in worksheet[1]]
+        assert "Error Codes" in headers
+        assert "Error Description" in headers
+    assert any(
+        cell.fill.fgColor.rgb in {"00FFC7CE", "00FFEB9C"}
+        for worksheet in workbook.worksheets
+        for row in worksheet.iter_rows()
+        for cell in row
+    )
