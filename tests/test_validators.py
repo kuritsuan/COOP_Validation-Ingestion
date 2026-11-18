@@ -5,7 +5,7 @@ from pathlib import Path
 import pandas as pd
 
 from src.database_client import DatabaseClient, FakeDatabaseClient, RegistryClient
-from main import ingest
+from main import ingest, ingest_glossary
 from src.validators import (
     APPROVED_DOMAINS,
     APPROVED_MODULES,
@@ -621,5 +621,55 @@ def test_validate_glossary_uniqueness_handles_missing_columns():
     assert validate_glossary_uniqueness(pd.DataFrame({"Glossary Domain": ["sales_domain"]})) == []
 
 
-def test_validate_data_dictionary_consistency_returns_list():
-    assert isinstance(validate_data_dictionary_consistency(pd.DataFrame()), list)
+def test_validate_data_dictionary_consistency_returns_no_errors_for_matching_data(tmp_path):
+    detail = pd.DataFrame({
+        "Field Name": ["order_id"], "L1 Domain": ["sales"], "L2 Domain": ["catalog"],
+        "L3 Domain": ["operations"], "Business Term": ["Order ID"], "Description": ["Identifier"],
+    })
+    glossary = pd.DataFrame({"Field Name": ["order_id"], "Business Term": ["Order ID"], "Description": ["Identifier"], "Glossary Domain": ["sales_catalog_operations"]})
+    assert validate_data_dictionary_consistency(detail, glossary, RegistryClient(tmp_path / "registry.json")) == []
+
+
+def test_validate_data_dictionary_consistency_reports_business_term_difference(tmp_path):
+    detail = pd.DataFrame({"Field Name": ["order_id"], "L1 Domain": ["sales"], "L2 Domain": ["catalog"], "L3 Domain": ["operations"], "Business Term": ["Wrong"], "Description": ["Identifier"]})
+    glossary = pd.DataFrame({"Field Name": ["order_id"], "Business Term": ["Order ID"], "Description": ["Identifier"], "Glossary Domain": ["sales_catalog_operations"]})
+    errors = validate_data_dictionary_consistency(detail, glossary, RegistryClient(tmp_path / "registry.json"))
+    assert errors[0]["column"] == "Business Term"
+
+
+def test_validate_data_dictionary_consistency_reports_description_difference(tmp_path):
+    detail = pd.DataFrame({"Field Name": ["order_id"], "L1 Domain": ["sales"], "L2 Domain": ["catalog"], "L3 Domain": ["operations"], "Business Term": ["Order ID"], "Description": ["Wrong"]})
+    glossary = pd.DataFrame({"Field Name": ["order_id"], "Business Term": ["Order ID"], "Description": ["Identifier"], "Glossary Domain": ["sales_catalog_operations"]})
+    errors = validate_data_dictionary_consistency(detail, glossary, RegistryClient(tmp_path / "registry.json"))
+    assert errors[0]["column"] == "Description"
+
+
+def test_validate_data_dictionary_consistency_accepts_registry_truth(tmp_path):
+    registry = RegistryClient(tmp_path / "registry.json")
+    registry.register_glossary("order_id", "sales_catalog_operations", "Order ID", "Identifier")
+    detail = pd.DataFrame({"Field Name": ["order_id"], "L1 Domain": ["sales"], "L2 Domain": ["catalog"], "L3 Domain": ["operations"], "Business Term": ["Order ID"], "Description": ["Identifier"]})
+    glossary = pd.DataFrame(columns=["Field Name", "Business Term", "Description", "Glossary Domain"])
+    assert validate_data_dictionary_consistency(detail, glossary, registry) == []
+
+
+def test_validate_data_dictionary_consistency_reports_registry_difference(tmp_path):
+    registry = RegistryClient(tmp_path / "registry.json")
+    registry.register_glossary("order_id", "sales_catalog_operations", "Order ID", "Old")
+    detail = pd.DataFrame({"Field Name": ["order_id"], "L1 Domain": ["sales"], "L2 Domain": ["catalog"], "L3 Domain": ["operations"], "Business Term": ["Order ID"], "Description": ["New"]})
+    glossary = pd.DataFrame(columns=["Field Name", "Business Term", "Description", "Glossary Domain"])
+    errors = validate_data_dictionary_consistency(detail, glossary, registry)
+    assert errors[0]["column"] == "Description"
+
+
+def test_validate_data_dictionary_consistency_handles_missing_columns(tmp_path):
+    registry = RegistryClient(tmp_path / "registry.json")
+    assert validate_data_dictionary_consistency(pd.DataFrame(), pd.DataFrame(), registry) == []
+
+
+def test_ingest_glossary_updates_registry(tmp_path):
+    registry = RegistryClient(tmp_path / "registry.json")
+    glossary = pd.DataFrame({"Field Name": ["order_id"], "Business Term": ["Order ID"], "Description": ["Identifier"], "Glossary Domain": ["sales_catalog_operations"]})
+    ingest_glossary(glossary, registry)
+    assert RegistryClient(tmp_path / "registry.json").get_glossary("order_id", "sales_catalog_operations") == {
+        "business_term": "Order ID", "description": "Identifier"
+    }

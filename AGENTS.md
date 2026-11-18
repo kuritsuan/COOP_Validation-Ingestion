@@ -109,3 +109,12 @@ When writing tests, always include cases where L1, L2, and L3 differ independent
 - Do not validate glossary rows against `Table Detail`.
 - Do not compare glossary domains against L1/L2/L3.
 
+## Data Dictionary Consistency
+
+- `validate_data_dictionary_consistency` compares `Table Detail` against `Glossary`.
+- `Field Name` is the unique identifier. Two entries are in the same domain only if L1, L2, and L3 match.
+- The comparison is based on `Business Term` and `Description`.
+- The `Glossary` is the source of truth. If a field exists in both `Table Detail` and `Glossary`, their `Business Term` and `Description` must match.
+- If the field has already been ingested into the registry, the ingested version is the source of truth. The new file must match it.
+- Do not flag if the field exists only in one place.
+

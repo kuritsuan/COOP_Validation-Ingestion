@@ -424,6 +424,75 @@ def validate_glossary_uniqueness(data: pd.DataFrame) -> ValidationResult:
     return errors
 
 
-def validate_data_dictionary_consistency(data: pd.DataFrame) -> ValidationResult:
-    """Validate data dictionary values for consistency within each domain."""
-    return []
+def _same_value(left: Any, right: Any) -> bool:
+    """Compare worksheet values while treating missing values consistently."""
+    if _is_empty(left) and _is_empty(right):
+        return True
+    return left == right
+
+
+def _consistency_error(
+    row_index: int,
+    column: str,
+    actual: Any,
+    field_name: str,
+    domain: str,
+    expected: Any,
+) -> dict[str, Any]:
+    return {
+        "row": row_index,
+        "column": column,
+        "value": actual,
+        "severity": "error",
+        "message": (
+            f"Field {field_name} has inconsistent {column} in domain {domain}. "
+            f"Expected: {expected}, Found: {actual}"
+        ),
+    }
+
+
+def validate_data_dictionary_consistency(
+    table_detail: pd.DataFrame,
+    glossary: pd.DataFrame,
+    registry: RegistryClient,
+) -> ValidationResult:
+    """Compare Table Detail terms and descriptions with glossary and registry truth."""
+    field_column = "Field Name"
+    glossary_domain_column = "Glossary Domain"
+    domain_columns = DOMAIN_LEVELS
+    if field_column not in table_detail.columns or field_column not in glossary.columns:
+        return []
+    if glossary_domain_column not in glossary.columns or not all(
+        column in table_detail.columns for column in domain_columns
+    ):
+        return []
+
+    comparable_columns = [
+        column
+        for column in ("Business Term", "Description")
+        if column in glossary.columns and column in table_detail.columns
+    ]
+    glossary_lookup = {
+        (row[field_column], row[glossary_domain_column]): row
+        for _, row in glossary.iterrows()
+        if not _is_empty(row[field_column]) and not _is_empty(row[glossary_domain_column])
+    }
+
+    errors: ValidationResult = []
+    for row_index, row in table_detail.iterrows():
+        field_name = row[field_column]
+        if _is_empty(field_name):
+            continue
+        domain = "_".join(str(row[column]) for column in domain_columns)
+        expected_values = glossary_lookup.get((field_name, domain))
+        registry_values = registry.get_glossary(field_name, domain)
+        for column in comparable_columns:
+            actual = row[column]
+            if expected_values is not None and not _same_value(actual, expected_values[column]):
+                errors.append(_consistency_error(row_index, column, actual, field_name, domain, expected_values[column]))
+            if registry_values is not None:
+                registry_key = "business_term" if column == "Business Term" else "description"
+                expected = registry_values[registry_key]
+                if not _same_value(actual, expected):
+                    errors.append(_consistency_error(row_index, column, actual, field_name, domain, expected))
+    return errors

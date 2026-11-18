@@ -58,6 +58,23 @@ def ingest(
     registry.save()
 
 
+def ingest_glossary(glossary: pd.DataFrame, registry: RegistryClient) -> None:
+    """Register glossary terms and descriptions after validation succeeds."""
+    required_columns = {"Field Name", "Glossary Domain"}
+    if not required_columns.issubset(glossary.columns):
+        return
+    for _, row in glossary.iterrows():
+        if pd.isna(row["Field Name"]) or pd.isna(row["Glossary Domain"]):
+            continue
+        registry.register_glossary(
+            str(row["Field Name"]),
+            str(row["Glossary Domain"]),
+            str(row.get("Business Term", "")),
+            str(row.get("Description", "")),
+        )
+    registry.save()
+
+
 def main() -> None:
     """Load the template, run every validator for every sheet, and print results."""
     workbook_path = Path(__file__).with_name("template.xlsx")
@@ -73,6 +90,16 @@ def main() -> None:
                 result = validator(data, pd.read_excel(workbook, sheet_name="constraints"))
             elif validator.__name__ == "validate_existence":
                 result = validator(data, registry)
+            elif validator.__name__ == "validate_data_dictionary_consistency":
+                result = (
+                    validator(
+                        pd.read_excel(workbook, sheet_name="Table Detail"),
+                        pd.read_excel(workbook, sheet_name="Glossary"),
+                        registry,
+                    )
+                    if sheet_name == "Table Detail"
+                    else []
+                )
             else:
                 result = validator(data)
             validation_results.extend(result)
@@ -82,6 +109,7 @@ def main() -> None:
         detail = pd.read_excel(workbook, sheet_name="Table Detail")
         table_list = pd.read_excel(workbook, sheet_name="Table List")
         ingest(detail, registry, table_list)
+        ingest_glossary(pd.read_excel(workbook, sheet_name="Glossary"), registry)
 
 
 if __name__ == "__main__":
