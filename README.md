@@ -267,6 +267,21 @@ For the missing required `Table Name` above, the expected output is:
 Empty values are intentionally not reported by naming or domain validation;
 requiredness is handled here from the constraints sheet.
 
+## Validation Rule: Data Dictionary Consistency
+
+This rule compares `Table Detail` with the `Glossary` using `Field Name` and the
+combined domain key `L1 Domain_L2 Domain_L3 Domain`. The glossary is the source
+of truth for `Business Term` and `Description`. If the field is already in the
+metadata registry, the ingested registry values are the source of truth instead.
+Fields that appear in only one input are not flagged.
+
+```python
+errors = validate_data_dictionary_consistency(table_detail, glossary, registry)
+```
+
+An inconsistency is reported as an error containing the row, field, expected
+value, and value found in `Table Detail`.
+
 ## Run Tests
 
 Run the complete test suite with:

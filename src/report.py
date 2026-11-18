@@ -1,0 +1,141 @@
+"""Validation aggregation and Excel report generation."""
+
+from collections import defaultdict
+from pathlib import Path
+from typing import Any, Callable
+
+import pandas as pd
+from openpyxl import load_workbook
+from openpyxl.styles import PatternFill
+
+from src.database_client import RegistryClient
+from src.validators import (
+    validate_completeness,
+    validate_cross_domain_joins,
+    validate_data_dictionary_consistency,
+    validate_dependencies,
+    validate_domain,
+    validate_existence,
+    validate_glossary_uniqueness,
+    validate_naming_convention,
+)
+
+ERROR_CODE_BY_VALIDATOR = {
+    "validate_naming_convention": "N01",
+    "validate_domain": "D01",
+    "validate_dependencies": "DEP01",
+    "validate_cross_domain_joins": "X01",
+    "validate_existence": "EX01",
+    "validate_completeness": "C01",
+    "validate_glossary_uniqueness": "G01",
+    "validate_data_dictionary_consistency": "DD01",
+}
+COLUMN_ALIASES = {
+    "table_name": ("Table Name", "table_name"),
+    "field_name": ("Field Name", "field_name"),
+    "domain": ("L1 Domain", "Domain", "domain"),
+    "module": ("Module", "module"),
+}
+ERROR_FILL = PatternFill(fill_type="solid", fgColor="FFC7CE")
+WARNING_FILL = PatternFill(fill_type="solid", fgColor="FFEB9C")
+
+
+def get_error_code(error: dict[str, Any]) -> str:
+    """Return the short report code associated with a validation error."""
+    return str(error.get("error_code", ""))
+
+
+def _run_validator(
+    validator: Callable[..., list[dict[str, Any]]],
+    data: pd.DataFrame,
+    sheet_name: str,
+    registry: RegistryClient,
+    constraints: pd.DataFrame,
+) -> list[dict[str, Any]]:
+    if validator is validate_completeness:
+        errors = validator(data, constraints)
+    elif validator is validate_existence:
+        errors = validator(data, registry)
+    else:
+        errors = validator(data)
+    return [{**error, "sheet": sheet_name} for error in errors]
+
+
+def run_all_validators(workbook_path: Path) -> list[dict[str, Any]]:
+    """Run each validator against its appropriate workbook sheet."""
+    workbook = pd.ExcelFile(workbook_path)
+    registry = RegistryClient(workbook_path.with_name("metadata_registry.json"))
+    constraints = pd.read_excel(workbook, sheet_name="constraints")
+    errors: list[dict[str, Any]] = []
+    sheet_validators = {
+        "Table List": (
+            validate_naming_convention,
+            validate_domain,
+            validate_dependencies,
+            validate_cross_domain_joins,
+            validate_existence,
+            validate_completeness,
+        ),
+        "Table Detail": (
+            validate_naming_convention,
+            validate_existence,
+            validate_completeness,
+        ),
+        "Glossary": (validate_glossary_uniqueness,),
+    }
+    for sheet_name, validators in sheet_validators.items():
+        data = pd.read_excel(workbook, sheet_name=sheet_name)
+        for validator in validators:
+            errors.extend(_run_validator(validator, data, sheet_name, registry, constraints))
+
+    detail = pd.read_excel(workbook, sheet_name="Table Detail")
+    glossary = pd.read_excel(workbook, sheet_name="Glossary")
+    errors.extend(
+        {
+            **error,
+            "sheet": "Table Detail",
+        }
+        for error in validate_data_dictionary_consistency(detail, glossary, registry)
+    )
+    return errors
+
+
+def _worksheet_column(worksheet: Any, requested: str) -> int | None:
+    headers = {cell.value: cell.column for cell in worksheet[1]}
+    if requested in headers:
+        return headers[requested]
+    for alias in COLUMN_ALIASES.get(requested, ()):
+        if alias in headers:
+            return headers[alias]
+    return None
+
+
+def generate_report(
+    workbook_path: Path,
+    errors: list[dict[str, Any]],
+    output_path: Path,
+) -> None:
+    """Create a highlighted workbook with row-level error code and description columns."""
+    workbook = load_workbook(workbook_path)
+    errors_by_sheet: dict[str, dict[int, list[dict[str, Any]]]] = defaultdict(lambda: defaultdict(list))
+    for error in errors:
+        errors_by_sheet[error["sheet"]][int(error["row"])].append(error)
+
+    for sheet_name, rows in errors_by_sheet.items():
+        worksheet = workbook[sheet_name]
+        error_code_column = _worksheet_column(worksheet, "Error Codes") or worksheet.max_column + 1
+        description_column = _worksheet_column(worksheet, "Error Description") or worksheet.max_column + 2
+        worksheet.cell(1, error_code_column, "Error Codes")
+        worksheet.cell(1, description_column, "Error Description")
+        for row_index, row_errors in rows.items():
+            excel_row = row_index + 2
+            worksheet.cell(excel_row, error_code_column, ";".join(get_error_code(error) for error in row_errors))
+            worksheet.cell(excel_row, description_column, ";".join(error["message"] for error in row_errors))
+            for error in row_errors:
+                column = _worksheet_column(worksheet, str(error["column"]))
+                if column is None:
+                    continue
+                fill = WARNING_FILL if error.get("severity") == "warning" else ERROR_FILL
+                worksheet.cell(excel_row, column).fill = fill
+
+    workbook.save(output_path)

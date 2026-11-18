@@ -93,6 +93,7 @@ def validate_naming_convention(data: pd.DataFrame) -> ValidationResult:
                             "column": result_column,
                             "value": value,
                             "severity": "error",
+                            "error_code": "N01",
                             "message": f"{result_column} must use lowercase snake_case",
                         }
                     )
@@ -126,6 +127,7 @@ def validate_domain(data: pd.DataFrame) -> ValidationResult:
                         "column": result_column,
                         "value": value,
                         "severity": "error",
+                        "error_code": "D01",
                         "message": f"{value} is not an approved {result_column}",
                     }
                 )
@@ -186,6 +188,7 @@ def validate_dependencies(data: pd.DataFrame) -> ValidationResult:
                 "column": column,
                 "value": raw_value,
                 "severity": "error",
+                "error_code": "DEP01",
                 "message": (
                     f"{table_name} (tier {table_tier}) cannot depend on "
                     f"{dependency} (tier {dependency_tier})"
@@ -203,6 +206,7 @@ def validate_dependencies(data: pd.DataFrame) -> ValidationResult:
                 "column": table_column,
                 "value": table_name,
                 "severity": "error",
+                "error_code": "DEP01",
                 "message": f"{table_name} participates in a circular dependency",
             }
         )
@@ -262,6 +266,7 @@ def validate_cross_domain_joins(data: pd.DataFrame) -> ValidationResult:
                     "column": lineage_column,
                     "value": raw_lineage,
                     "severity": "error",
+                    "error_code": "X01",
                     "message": (
                         f"{table_name} (tier {table_tier}) cannot join across domains "
                         f"with {dependency}"
@@ -299,6 +304,7 @@ def validate_existence(data: pd.DataFrame, registry: RegistryClient) -> Validati
                     "column": lineage_column,
                     "value": dependency,
                     "severity": "error",
+                    "error_code": "EX01",
                     "message": (
                         f"Lineage reference {dependency} does not exist in the current file "
                         "or the metadata registry"
@@ -382,6 +388,7 @@ def validate_completeness(
                         "column": data_column,
                         "value": None,
                         "severity": "error",
+                        "error_code": "C01",
                         "message": f"{data_column} is required",
                     }
                 )
@@ -390,10 +397,111 @@ def validate_completeness(
 
 
 def validate_glossary_uniqueness(data: pd.DataFrame) -> ValidationResult:
-    """Validate glossary term uniqueness within each domain."""
-    return []
+    """Validate that each business term appears once within a glossary domain."""
+    term_column = next(
+        (
+            column
+            for column in ("Business Term", "Glossary Term", "Term", "business_term", "glossary_term")
+            if column in data.columns
+        ),
+        None,
+    )
+    domain_column = next(
+        (column for column in ("Glossary Domain", "glossary_domain", "Domain") if column in data.columns),
+        None,
+    )
+    if term_column is None or domain_column is None:
+        return []
+
+    errors: ValidationResult = []
+    grouped = data.groupby([domain_column, term_column], dropna=False, sort=False)
+    for (domain, term), rows in grouped:
+        if _is_empty(domain) or _is_empty(term) or len(rows) <= 1:
+            continue
+        for row_index in rows.index:
+            errors.append(
+                {
+                    "row": row_index,
+                    "column": term_column,
+                    "value": term,
+                    "severity": "error",
+                    "error_code": "G01",
+                    "message": f"Glossary term {term} appears more than once in domain {domain}",
+                }
+            )
+    return errors
 
 
-def validate_data_dictionary_consistency(data: pd.DataFrame) -> ValidationResult:
-    """Validate data dictionary values for consistency within each domain."""
-    return []
+def _same_value(left: Any, right: Any) -> bool:
+    """Compare worksheet values while treating missing values consistently."""
+    if _is_empty(left) and _is_empty(right):
+        return True
+    return left == right
+
+
+def _consistency_error(
+    row_index: int,
+    column: str,
+    actual: Any,
+    field_name: str,
+    domain: str,
+    expected: Any,
+) -> dict[str, Any]:
+    return {
+        "row": row_index,
+        "column": column,
+        "value": actual,
+        "severity": "error",
+        "error_code": "DD01",
+        "message": (
+            f"Field {field_name} has inconsistent {column} in domain {domain}. "
+            f"Expected: {expected}, Found: {actual}"
+        ),
+    }
+
+
+def validate_data_dictionary_consistency(
+    table_detail: pd.DataFrame,
+    glossary: pd.DataFrame,
+    registry: RegistryClient,
+) -> ValidationResult:
+    """Compare Table Detail terms and descriptions with glossary and registry truth."""
+    field_column = "Field Name"
+    glossary_domain_column = "Glossary Domain"
+    domain_columns = DOMAIN_LEVELS
+    if field_column not in table_detail.columns or field_column not in glossary.columns:
+        return []
+    if glossary_domain_column not in glossary.columns or not all(
+        column in table_detail.columns for column in domain_columns
+    ):
+        return []
+
+    comparable_columns = [
+        column
+        for column in ("Business Term", "Description")
+        if column in glossary.columns and column in table_detail.columns
+    ]
+    glossary_lookup = {
+        (row[field_column], row[glossary_domain_column]): row
+        for _, row in glossary.iterrows()
+        if not _is_empty(row[field_column]) and not _is_empty(row[glossary_domain_column])
+    }
+
+    errors: ValidationResult = []
+    for row_index, row in table_detail.iterrows():
+        field_name = row[field_column]
+        if _is_empty(field_name):
+            continue
+        domain = "_".join(str(row[column]) for column in domain_columns)
+        expected_values = glossary_lookup.get((field_name, domain))
+        registry_values = registry.get_glossary(field_name, domain)
+        for column in comparable_columns:
+            actual = row[column]
+            if expected_values is not None and not _same_value(actual, expected_values[column]):
+                errors.append(_consistency_error(row_index, column, actual, field_name, domain, expected_values[column]))
+            if registry_values is not None:
+                registry_key = "business_term" if column == "Business Term" else "description"
+                expected = registry_values[registry_key]
+                if not _same_value(actual, expected):
+                    errors.append(_consistency_error(row_index, column, actual, field_name, domain, expected))
+    return errors

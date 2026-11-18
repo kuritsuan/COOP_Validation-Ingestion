@@ -101,3 +101,27 @@ When writing tests, always include cases where L1, L2, and L3 differ independent
 - Use `RegistryClient` to read the registry file. `FakeDatabaseClient` remains available for source-database tests.
 - Do not assume a live database connection. Use the mock client for all tests.
 
+## Glossary Uniqueness
+
+- The glossary tab uses `Field Name`, `Business Term`, `Description`, and `Glossary Domain`.
+- `Glossary Domain` is a single combined value (e.g., `l1013_l2026_rmcdsd`), not L1/L2/L3.
+- `validate_glossary_uniqueness` checks that each business term appears at most once within a glossary domain.
+- Do not validate glossary rows against `Table Detail`.
+- Do not compare glossary domains against L1/L2/L3.
+
+## Data Dictionary Consistency
+
+- `validate_data_dictionary_consistency` compares `Table Detail` against `Glossary`.
+- `Field Name` is the unique identifier. Two entries are in the same domain only if L1, L2, and L3 match.
+- The comparison is based on `Business Term` and `Description`.
+- The `Glossary` is the source of truth. If a field exists in both `Table Detail` and `Glossary`, their `Business Term` and `Description` must match.
+- If the field has already been ingested into the registry, the ingested version is the source of truth. The new file must match it.
+- Do not flag if the field exists only in one place.
+
+## Validation Report
+
+- `src/report.py` aggregates validator results and writes `validation_report.xlsx`.
+- Errors use codes `N01`, `D01`, `DEP01`, `X01`, `EX01`, `C01`, `G01`, and `DD01` for naming, domain, dependency, cross-domain, existence, completeness, glossary, and data-dictionary issues.
+- Error cells are highlighted red; warning cells are highlighted yellow.
+- Affected worksheets receive `Error Codes` and `Error Description` columns, with multiple messages joined by `;`.
+

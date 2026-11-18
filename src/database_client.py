@@ -47,6 +47,7 @@ class RegistryClient(DatabaseClient):
     def __init__(self, registry_path: str | Path) -> None:
         self.registry_path = Path(registry_path)
         self.tables: dict[str, set[str]] = {}
+        self.glossary: dict[tuple[str, str], dict[str, str]] = {}
         self._load()
 
     def _load(self) -> None:
@@ -57,6 +58,11 @@ class RegistryClient(DatabaseClient):
         self.tables = {
             table_name: set(columns)
             for table_name, columns in payload.get("tables", {}).items()
+        }
+        self.glossary = {
+            (field_name, domain): values
+            for key, values in payload.get("glossary", {}).items()
+            for field_name, domain in [key.split("|", 1)]
         }
 
     def table_exists(self, table_name: str) -> bool:
@@ -75,9 +81,32 @@ class RegistryClient(DatabaseClient):
         """Persist the current registry state to disk."""
         self.registry_path.write_text(
             json.dumps(
-                {"tables": {name: sorted(columns) for name, columns in self.tables.items()}},
+                {
+                    "tables": {name: sorted(columns) for name, columns in self.tables.items()},
+                    "glossary": {
+                        f"{field_name}|{domain}": values
+                        for (field_name, domain), values in self.glossary.items()
+                    },
+                },
                 indent=2,
             )
             + "\n",
             encoding="utf-8",
         )
+
+    def register_glossary(
+        self,
+        field_name: str,
+        domain: str,
+        business_term: str,
+        description: str,
+    ) -> None:
+        """Add or replace an ingested glossary entry."""
+        self.glossary[(field_name, domain)] = {
+            "business_term": business_term,
+            "description": description,
+        }
+
+    def get_glossary(self, field_name: str, domain: str) -> dict[str, str] | None:
+        """Return an ingested glossary entry, if registered."""
+        return self.glossary.get((field_name, domain))

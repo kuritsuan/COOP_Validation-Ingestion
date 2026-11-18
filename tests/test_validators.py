@@ -1,11 +1,13 @@
 """Tests for the validator interfaces and naming convention rule."""
 
 from pathlib import Path
+import shutil
 
 import pandas as pd
 
 from src.database_client import DatabaseClient, FakeDatabaseClient, RegistryClient
-from main import ingest
+from main import ingest, ingest_glossary
+from src.report import generate_report, get_error_code, run_all_validators
 from src.validators import (
     APPROVED_DOMAINS,
     APPROVED_MODULES,
@@ -50,6 +52,7 @@ def test_validate_naming_convention_reports_invalid_table_and_field_names():
             "column": "table_name",
             "value": "customer orders",
             "severity": "error",
+            "error_code": "N01",
             "message": "table_name must use lowercase snake_case",
         },
         {
@@ -57,6 +60,7 @@ def test_validate_naming_convention_reports_invalid_table_and_field_names():
             "column": "table_name",
             "value": "CustomerOrders",
             "severity": "error",
+            "error_code": "N01",
             "message": "table_name must use lowercase snake_case",
         },
         {
@@ -64,6 +68,7 @@ def test_validate_naming_convention_reports_invalid_table_and_field_names():
             "column": "table_name",
             "value": "customer-orders",
             "severity": "error",
+            "error_code": "N01",
             "message": "table_name must use lowercase snake_case",
         },
         {
@@ -71,6 +76,7 @@ def test_validate_naming_convention_reports_invalid_table_and_field_names():
             "column": "table_name",
             "value": "customer.orders.extra",
             "severity": "error",
+            "error_code": "N01",
             "message": "table_name must use lowercase snake_case",
         },
     ]
@@ -141,6 +147,7 @@ def test_validate_domain_reports_unapproved_domain_and_module():
             "column": "L2 Domain",
             "value": "unknown_domain",
             "severity": "error",
+            "error_code": "D01",
             "message": "unknown_domain is not an approved L2 Domain",
         },
         {
@@ -148,6 +155,7 @@ def test_validate_domain_reports_unapproved_domain_and_module():
             "column": "module",
             "value": "unknown_module",
             "severity": "error",
+            "error_code": "D01",
             "message": "unknown_module is not an approved module",
         },
     ]
@@ -255,6 +263,7 @@ def test_validate_dependencies_reports_tier_violation():
             "column": "Lineage",
             "value": "table_b",
             "severity": "error",
+            "error_code": "DEP01",
             "message": "table_a (tier 3) cannot depend on table_b (tier 4)",
         }
     ]
@@ -364,6 +373,7 @@ def test_validate_cross_domain_joins_reports_forbidden_tier_three_join():
             "column": "Lineage",
             "value": "sales_table",
             "severity": "error",
+            "error_code": "X01",
             "message": "risk_table (tier 3) cannot join across domains with sales_table",
         }
     ]
@@ -444,6 +454,7 @@ def test_validate_existence_reports_missing_lineage(tmp_path):
             "column": "Lineage",
             "value": "missing_table",
             "severity": "error",
+            "error_code": "EX01",
             "message": "Lineage reference missing_table does not exist in the current file or the metadata registry",
         }
     ]
@@ -521,6 +532,7 @@ def test_validate_completeness_reports_missing_required_values():
             "column": "Table Name",
             "value": None,
             "severity": "error",
+            "error_code": "C01",
             "message": "Table Name is required",
         },
         {
@@ -528,6 +540,7 @@ def test_validate_completeness_reports_missing_required_values():
             "column": "Tier",
             "value": None,
             "severity": "error",
+            "error_code": "C01",
             "message": "Tier is required",
         },
     ]
@@ -560,5 +573,155 @@ def test_validate_glossary_uniqueness_returns_list():
     assert isinstance(validate_glossary_uniqueness(pd.DataFrame()), list)
 
 
-def test_validate_data_dictionary_consistency_returns_list():
-    assert isinstance(validate_data_dictionary_consistency(pd.DataFrame()), list)
+def test_validate_glossary_uniqueness_accepts_unique_terms():
+    data = pd.DataFrame(
+        {
+            "Field Name": ["order_id", "customer_id"],
+            "Business Term": ["Order ID", "Customer ID"],
+            "Description": ["Order identifier", "Customer identifier"],
+            "Glossary Domain": ["l1013_l2026_rmcdsd", "l1013_l2026_rmcdsd"],
+        }
+    )
+
+    assert validate_glossary_uniqueness(data) == []
+
+
+def test_validate_glossary_uniqueness_reports_duplicate_terms_in_domain():
+    data = pd.DataFrame(
+        {
+            "Field Name": ["order_id", "order_number", "customer_id"],
+            "Business Term": ["Order ID", "Order ID", "Order ID"],
+            "Description": ["First", "Second", "Other domain"],
+            "Glossary Domain": ["l1013_l2026_rmcdsd", "l1013_l2026_rmcdsd", "other_domain"],
+        }
+    )
+
+    assert validate_glossary_uniqueness(data) == [
+        {
+            "row": 0,
+            "column": "Business Term",
+            "value": "Order ID",
+            "severity": "error",
+            "error_code": "G01",
+            "message": "Glossary term Order ID appears more than once in domain l1013_l2026_rmcdsd",
+        },
+        {
+            "row": 1,
+            "column": "Business Term",
+            "value": "Order ID",
+            "severity": "error",
+            "error_code": "G01",
+            "message": "Glossary term Order ID appears more than once in domain l1013_l2026_rmcdsd",
+        },
+    ]
+
+
+def test_validate_glossary_uniqueness_allows_same_term_in_different_domains():
+    data = pd.DataFrame(
+        {
+            "Business Term": ["Order ID", "Order ID"],
+            "Glossary Domain": ["sales_domain", "risk_domain"],
+        }
+    )
+
+    assert validate_glossary_uniqueness(data) == []
+
+
+def test_validate_glossary_uniqueness_handles_empty_data():
+    assert validate_glossary_uniqueness(pd.DataFrame()) == []
+
+
+def test_validate_glossary_uniqueness_handles_missing_columns():
+    assert validate_glossary_uniqueness(pd.DataFrame({"Business Term": ["Order ID"]})) == []
+    assert validate_glossary_uniqueness(pd.DataFrame({"Glossary Domain": ["sales_domain"]})) == []
+
+
+def test_validate_data_dictionary_consistency_returns_no_errors_for_matching_data(tmp_path):
+    detail = pd.DataFrame({
+        "Field Name": ["order_id"], "L1 Domain": ["sales"], "L2 Domain": ["catalog"],
+        "L3 Domain": ["operations"], "Business Term": ["Order ID"], "Description": ["Identifier"],
+    })
+    glossary = pd.DataFrame({"Field Name": ["order_id"], "Business Term": ["Order ID"], "Description": ["Identifier"], "Glossary Domain": ["sales_catalog_operations"]})
+    assert validate_data_dictionary_consistency(detail, glossary, RegistryClient(tmp_path / "registry.json")) == []
+
+
+def test_validate_data_dictionary_consistency_reports_business_term_difference(tmp_path):
+    detail = pd.DataFrame({"Field Name": ["order_id"], "L1 Domain": ["sales"], "L2 Domain": ["catalog"], "L3 Domain": ["operations"], "Business Term": ["Wrong"], "Description": ["Identifier"]})
+    glossary = pd.DataFrame({"Field Name": ["order_id"], "Business Term": ["Order ID"], "Description": ["Identifier"], "Glossary Domain": ["sales_catalog_operations"]})
+    errors = validate_data_dictionary_consistency(detail, glossary, RegistryClient(tmp_path / "registry.json"))
+    assert errors[0]["column"] == "Business Term"
+
+
+def test_validate_data_dictionary_consistency_reports_description_difference(tmp_path):
+    detail = pd.DataFrame({"Field Name": ["order_id"], "L1 Domain": ["sales"], "L2 Domain": ["catalog"], "L3 Domain": ["operations"], "Business Term": ["Order ID"], "Description": ["Wrong"]})
+    glossary = pd.DataFrame({"Field Name": ["order_id"], "Business Term": ["Order ID"], "Description": ["Identifier"], "Glossary Domain": ["sales_catalog_operations"]})
+    errors = validate_data_dictionary_consistency(detail, glossary, RegistryClient(tmp_path / "registry.json"))
+    assert errors[0]["column"] == "Description"
+
+
+def test_validate_data_dictionary_consistency_accepts_registry_truth(tmp_path):
+    registry = RegistryClient(tmp_path / "registry.json")
+    registry.register_glossary("order_id", "sales_catalog_operations", "Order ID", "Identifier")
+    detail = pd.DataFrame({"Field Name": ["order_id"], "L1 Domain": ["sales"], "L2 Domain": ["catalog"], "L3 Domain": ["operations"], "Business Term": ["Order ID"], "Description": ["Identifier"]})
+    glossary = pd.DataFrame(columns=["Field Name", "Business Term", "Description", "Glossary Domain"])
+    assert validate_data_dictionary_consistency(detail, glossary, registry) == []
+
+
+def test_validate_data_dictionary_consistency_reports_registry_difference(tmp_path):
+    registry = RegistryClient(tmp_path / "registry.json")
+    registry.register_glossary("order_id", "sales_catalog_operations", "Order ID", "Old")
+    detail = pd.DataFrame({"Field Name": ["order_id"], "L1 Domain": ["sales"], "L2 Domain": ["catalog"], "L3 Domain": ["operations"], "Business Term": ["Order ID"], "Description": ["New"]})
+    glossary = pd.DataFrame(columns=["Field Name", "Business Term", "Description", "Glossary Domain"])
+    errors = validate_data_dictionary_consistency(detail, glossary, registry)
+    assert errors[0]["column"] == "Description"
+
+
+def test_validate_data_dictionary_consistency_handles_missing_columns(tmp_path):
+    registry = RegistryClient(tmp_path / "registry.json")
+    assert validate_data_dictionary_consistency(pd.DataFrame(), pd.DataFrame(), registry) == []
+
+
+def test_ingest_glossary_updates_registry(tmp_path):
+    registry = RegistryClient(tmp_path / "registry.json")
+    glossary = pd.DataFrame({"Field Name": ["order_id"], "Business Term": ["Order ID"], "Description": ["Identifier"], "Glossary Domain": ["sales_catalog_operations"]})
+    ingest_glossary(glossary, registry)
+    assert RegistryClient(tmp_path / "registry.json").get_glossary("order_id", "sales_catalog_operations") == {
+        "business_term": "Order ID", "description": "Identifier"
+    }
+
+
+def test_get_error_code_returns_validator_code():
+    assert get_error_code({"error_code": "N01"}) == "N01"
+
+
+def test_run_all_validators_collects_mixed_fixture_errors(tmp_path):
+    workbook_path = tmp_path / "invalid_mixed.xlsx"
+    shutil.copy(FIXTURES / "invalid_mixed.xlsx", workbook_path)
+    errors = run_all_validators(workbook_path)
+
+    assert errors
+    assert {error["sheet"] for error in errors} >= {"Table List", "Table Detail", "Glossary"}
+    assert {error["error_code"] for error in errors} >= {"N01", "DEP01", "X01", "C01", "G01", "DD01"}
+
+
+def test_generate_report_highlights_and_adds_error_columns(tmp_path):
+    workbook_path = tmp_path / "invalid_mixed.xlsx"
+    output_path = tmp_path / "validation_report.xlsx"
+    shutil.copy(FIXTURES / "invalid_mixed.xlsx", workbook_path)
+    errors = run_all_validators(workbook_path)
+    generate_report(workbook_path, errors, output_path)
+
+    from openpyxl import load_workbook
+
+    workbook = load_workbook(output_path)
+    for sheet_name in ("Table List", "Table Detail", "Glossary"):
+        worksheet = workbook[sheet_name]
+        headers = [cell.value for cell in worksheet[1]]
+        assert "Error Codes" in headers
+        assert "Error Description" in headers
+    assert any(
+        cell.fill.fgColor.rgb in {"00FFC7CE", "00FFEB9C"}
+        for worksheet in workbook.worksheets
+        for row in worksheet.iter_rows()
+        for cell in row
+    )
