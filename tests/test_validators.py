@@ -6,11 +6,10 @@ import shutil
 import pandas as pd
 
 from src.database_client import DatabaseClient, FakeDatabaseClient, RegistryClient
+from src.state import load_state
 from main import ingest, ingest_glossary
 from src.report import generate_report, get_error_code, run_all_validators
 from src.validators import (
-    APPROVED_DOMAINS,
-    APPROVED_MODULES,
     validate_completeness,
     validate_cross_domain_joins,
     validate_data_dictionary_consistency,
@@ -23,6 +22,7 @@ from src.validators import (
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
+STATE = load_state(Path(__file__).parents[1] / "state.json")
 
 
 def test_validate_naming_convention_accepts_valid_names():
@@ -121,14 +121,14 @@ def test_validate_naming_convention_accepts_template_column_headers():
 def test_validate_domain_accepts_all_approved_values():
     data = pd.DataFrame(
         {
-            "L1 Domain": sorted(APPROVED_DOMAINS),
+            "L1 Domain": ["catalog", "finance", "operations", "sales"],
             "L2 Domain": ["catalog", "finance", "operations", "sales"],
             "L3 Domain": ["operations", "sales", "finance", "catalog"],
-            "module": sorted(APPROVED_MODULES),
+            "module": ["finance_data", "operations_data", "product_catalog", "sales_data"],
         }
     )
 
-    assert validate_domain(data) == []
+    assert validate_domain(data, STATE) == []
 
 
 def test_validate_domain_reports_unapproved_domain_and_module():
@@ -141,7 +141,7 @@ def test_validate_domain_reports_unapproved_domain_and_module():
         }
     )
 
-    assert validate_domain(data) == [
+    assert validate_domain(data, STATE) == [
         {
             "row": 1,
             "column": "L2 Domain",
@@ -164,7 +164,7 @@ def test_validate_domain_reports_unapproved_domain_and_module():
 def test_validate_domain_ignores_empty_values_for_constraints_rule():
     data = pd.DataFrame({"domain": [None], "module": [""]})
 
-    assert validate_domain(data) == []
+    assert validate_domain(data, STATE) == []
 
 
 def test_validate_domain_accepts_column_header_variations():
@@ -179,15 +179,15 @@ def test_validate_domain_accepts_column_header_variations():
         }
     )
 
-    assert validate_domain(data) == []
+    assert validate_domain(data, STATE) == []
 
 
 def test_domain_fixture_workbooks_have_expected_results():
     valid = pd.read_excel(FIXTURES / "valid_domain.xlsx", sheet_name="Table List")
     invalid = pd.read_excel(FIXTURES / "invalid_domain.xlsx", sheet_name="Table List")
 
-    assert validate_domain(valid) == []
-    assert len(validate_domain(invalid)) == 2
+    assert validate_domain(valid, STATE) == []
+    assert len(validate_domain(invalid, STATE)) == 2
 
 
 def test_fixture_workbooks_have_expected_validation_results():
@@ -217,11 +217,11 @@ def test_fake_database_client_checks_existing_tables():
 
 
 def test_validate_domain_returns_list():
-    assert isinstance(validate_domain(pd.DataFrame()), list)
+    assert isinstance(validate_domain(pd.DataFrame(), STATE), list)
 
 
 def test_validate_dependencies_returns_list():
-    assert isinstance(validate_dependencies(pd.DataFrame()), list)
+    assert isinstance(validate_dependencies(pd.DataFrame(), STATE), list)
 
 
 def test_validate_dependencies_accepts_lower_tier_dependencies():
@@ -233,7 +233,7 @@ def test_validate_dependencies_accepts_lower_tier_dependencies():
         }
     )
 
-    assert validate_dependencies(data) == []
+    assert validate_dependencies(data, STATE) == []
 
 
 def test_validate_dependencies_allows_tier_three_to_depend_on_tier_three():
@@ -245,7 +245,7 @@ def test_validate_dependencies_allows_tier_three_to_depend_on_tier_three():
         }
     )
 
-    assert validate_dependencies(data) == []
+    assert validate_dependencies(data, STATE) == []
 
 
 def test_validate_dependencies_reports_tier_violation():
@@ -257,7 +257,7 @@ def test_validate_dependencies_reports_tier_violation():
         }
     )
 
-    assert validate_dependencies(data) == [
+    assert validate_dependencies(data, STATE) == [
         {
             "row": 0,
             "column": "Lineage",
@@ -278,7 +278,7 @@ def test_validate_dependencies_tags_every_table_in_a_cycle():
         }
     )
 
-    results = validate_dependencies(data)
+    results = validate_dependencies(data, STATE)
 
     assert {result["value"] for result in results} == {"table_a", "table_b"}
     cycle_results = [result for result in results if "circular" in result["message"]]
@@ -295,7 +295,7 @@ def test_validate_dependencies_skips_empty_dependency_values():
         }
     )
 
-    assert validate_dependencies(data) == []
+    assert validate_dependencies(data, STATE) == []
 
 
 def test_validate_dependencies_ignores_unknown_upstream_tables():
@@ -307,7 +307,7 @@ def test_validate_dependencies_ignores_unknown_upstream_tables():
         }
     )
 
-    assert validate_dependencies(data) == []
+    assert validate_dependencies(data, STATE) == []
 
 
 def test_dependency_fixture_workbooks_have_expected_results():
@@ -315,13 +315,13 @@ def test_dependency_fixture_workbooks_have_expected_results():
     cycle = pd.read_excel(FIXTURES / "invalid_cycle.xlsx", sheet_name="Table List")
     tier = pd.read_excel(FIXTURES / "invalid_tier.xlsx", sheet_name="Table List")
 
-    assert validate_dependencies(valid) == []
-    cycle_results = validate_dependencies(cycle)
+    assert validate_dependencies(valid, STATE) == []
+    cycle_results = validate_dependencies(cycle, STATE)
     assert {result["value"] for result in cycle_results if "circular" in result["message"]} == {
         "table_a",
         "table_b",
     }
-    assert len(validate_dependencies(tier)) == 1
+    assert len(validate_dependencies(tier, STATE)) == 1
 
 
 def test_validate_dependencies_parses_multiple_lineage_tables():
@@ -333,11 +333,11 @@ def test_validate_dependencies_parses_multiple_lineage_tables():
         }
     )
 
-    assert validate_dependencies(data) == []
+    assert validate_dependencies(data, STATE) == []
 
 
 def test_validate_cross_domain_joins_returns_list():
-    assert isinstance(validate_cross_domain_joins(pd.DataFrame()), list)
+    assert isinstance(validate_cross_domain_joins(pd.DataFrame(), STATE), list)
 
 
 def test_validate_cross_domain_joins_allows_tier_four_cross_domain_lineage():
@@ -352,7 +352,7 @@ def test_validate_cross_domain_joins_allows_tier_four_cross_domain_lineage():
         }
     )
 
-    assert validate_cross_domain_joins(data) == []
+    assert validate_cross_domain_joins(data, STATE) == []
 
 
 def test_validate_cross_domain_joins_reports_forbidden_tier_three_join():
@@ -367,7 +367,7 @@ def test_validate_cross_domain_joins_reports_forbidden_tier_three_join():
         }
     )
 
-    assert validate_cross_domain_joins(data) == [
+    assert validate_cross_domain_joins(data, STATE) == [
         {
             "row": 1,
             "column": "Lineage",
@@ -391,7 +391,7 @@ def test_validate_cross_domain_joins_allows_same_domain_at_any_tier():
         }
     )
 
-    assert validate_cross_domain_joins(data) == []
+    assert validate_cross_domain_joins(data, STATE) == []
 
 
 def test_validate_cross_domain_joins_skips_empty_lineage():
@@ -406,7 +406,7 @@ def test_validate_cross_domain_joins_skips_empty_lineage():
         }
     )
 
-    assert validate_cross_domain_joins(data) == []
+    assert validate_cross_domain_joins(data, STATE) == []
 
 
 def test_validate_cross_domain_joins_ignores_unknown_tables():
@@ -421,34 +421,34 @@ def test_validate_cross_domain_joins_ignores_unknown_tables():
         }
     )
 
-    assert validate_cross_domain_joins(data) == []
+    assert validate_cross_domain_joins(data, STATE) == []
 
 
 def test_cross_domain_fixture_workbooks_have_expected_results():
     valid = pd.read_excel(FIXTURES / "valid_cross_domain.xlsx", sheet_name="Table List")
     invalid = pd.read_excel(FIXTURES / "invalid_cross_domain.xlsx", sheet_name="Table List")
 
-    assert validate_cross_domain_joins(valid) == []
-    assert len(validate_cross_domain_joins(invalid)) == 1
+    assert validate_cross_domain_joins(valid, STATE) == []
+    assert len(validate_cross_domain_joins(invalid, STATE)) == 1
 
 
 def test_validate_existence_accepts_current_file_lineage(tmp_path):
     registry_path = tmp_path / "metadata_registry.json"
     data = pd.DataFrame({"Table Name": ["customer_orders", "product_catalog"], "Lineage": [None, "customer_orders"]})
     client = RegistryClient(registry_path)
-    assert validate_existence(data, client) == []
+    assert validate_existence(data, client, STATE) == []
 
 
 def test_validate_existence_accepts_registry_lineage(tmp_path):
     registry_path = tmp_path / "metadata_registry.json"
     registry_path.write_text('{"tables": {"customer_orders": []}}', encoding="utf-8")
     data = pd.DataFrame({"Table Name": ["product_catalog"], "Lineage": ["customer_orders"]})
-    assert validate_existence(data, RegistryClient(registry_path)) == []
+    assert validate_existence(data, RegistryClient(registry_path), STATE) == []
 
 
 def test_validate_existence_reports_missing_lineage(tmp_path):
     data = pd.DataFrame({"Table Name": ["product_catalog"], "Lineage": ["missing_table"]})
-    assert validate_existence(data, RegistryClient(tmp_path / "metadata_registry.json")) == [
+    assert validate_existence(data, RegistryClient(tmp_path / "metadata_registry.json"), STATE) == [
         {
             "row": 0,
             "column": "Lineage",
@@ -462,9 +462,9 @@ def test_validate_existence_reports_missing_lineage(tmp_path):
 
 def test_validate_existence_skips_empty_or_missing_columns(tmp_path):
     registry = RegistryClient(tmp_path / "metadata_registry.json")
-    assert validate_existence(pd.DataFrame({"Table Name": ["table_a"], "Lineage": [None]}), registry) == []
-    assert validate_existence(pd.DataFrame({"Table Name": ["table_a"]}), registry) == []
-    assert validate_existence(pd.DataFrame({"Lineage": ["missing_table"]}), registry) == []
+    assert validate_existence(pd.DataFrame({"Table Name": ["table_a"], "Lineage": [None]}), registry, STATE) == []
+    assert validate_existence(pd.DataFrame({"Table Name": ["table_a"]}), registry, STATE) == []
+    assert validate_existence(pd.DataFrame({"Lineage": ["missing_table"]}), registry, STATE) == []
 
 
 def test_ingest_updates_registry(tmp_path):
@@ -697,7 +697,7 @@ def test_get_error_code_returns_validator_code():
 def test_run_all_validators_collects_mixed_fixture_errors(tmp_path):
     workbook_path = tmp_path / "invalid_mixed.xlsx"
     shutil.copy(FIXTURES / "invalid_mixed.xlsx", workbook_path)
-    errors = run_all_validators(workbook_path)
+    errors = run_all_validators(workbook_path, STATE, tmp_path / "metadata_registry.json")
 
     assert errors
     assert {error["sheet"] for error in errors} >= {"Table List", "Table Detail", "Glossary"}
@@ -705,10 +705,10 @@ def test_run_all_validators_collects_mixed_fixture_errors(tmp_path):
 
 
 def test_generate_report_highlights_and_adds_error_columns(tmp_path):
-    workbook_path = tmp_path / "invalid_mixed.xlsx"
+    workbook_path = tmp_path / "mixed.xlsx"
     output_path = tmp_path / "validation_report.xlsx"
-    shutil.copy(FIXTURES / "invalid_mixed.xlsx", workbook_path)
-    errors = run_all_validators(workbook_path)
+    shutil.copy(Path(__file__).parents[1] / "mixed.xlsx", workbook_path)
+    errors = run_all_validators(workbook_path, STATE, tmp_path / "metadata_registry.json")
     generate_report(workbook_path, errors, output_path)
 
     from openpyxl import load_workbook
@@ -719,9 +719,23 @@ def test_generate_report_highlights_and_adds_error_columns(tmp_path):
         headers = [cell.value for cell in worksheet[1]]
         assert "Error Codes" in headers
         assert "Error Description" in headers
+        assert "Suggestion" in headers
+        assert "Suggestion Similarity (%)" in headers
     assert any(
         cell.fill.fgColor.rgb in {"00FFC7CE", "00FFEB9C"}
         for worksheet in workbook.worksheets
         for row in worksheet.iter_rows()
         for cell in row
     )
+    table_list = workbook["Table List"]
+    headers = {cell.value: cell.column for cell in table_list[1]}
+    suggestions = [
+        table_list.cell(row, headers["Suggestion"]).value
+        for row in range(2, table_list.max_row + 1)
+    ]
+    similarities = [
+        table_list.cell(row, headers["Suggestion Similarity (%)"]).value
+        for row in range(2, table_list.max_row + 1)
+    ]
+    assert "sales_orders_t1" in suggestions
+    assert any(value and value.endswith("%") for value in similarities)

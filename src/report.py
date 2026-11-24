@@ -9,6 +9,7 @@ from openpyxl import load_workbook
 from openpyxl.styles import PatternFill
 
 from src.database_client import RegistryClient
+from src.state import ValidationState
 from src.validators import (
     validate_completeness,
     validate_cross_domain_joins,
@@ -45,26 +46,38 @@ def get_error_code(error: dict[str, Any]) -> str:
     return str(error.get("error_code", ""))
 
 
+def format_error_description(error: dict[str, Any]) -> str:
+    """Format the base validation message for the report."""
+    return str(error["message"])
+
+
 def _run_validator(
     validator: Callable[..., list[dict[str, Any]]],
     data: pd.DataFrame,
     sheet_name: str,
     registry: RegistryClient,
     constraints: pd.DataFrame,
+    state: ValidationState,
 ) -> list[dict[str, Any]]:
     if validator is validate_completeness:
         errors = validator(data, constraints)
     elif validator is validate_existence:
-        errors = validator(data, registry)
+        errors = validator(data, registry, state)
+    elif validator in (validate_domain, validate_dependencies, validate_cross_domain_joins):
+        errors = validator(data, state)
     else:
         errors = validator(data)
     return [{**error, "sheet": sheet_name} for error in errors]
 
 
-def run_all_validators(workbook_path: Path) -> list[dict[str, Any]]:
+def run_all_validators(
+    workbook_path: Path,
+    state: ValidationState,
+    registry_path: Path,
+) -> list[dict[str, Any]]:
     """Run each validator against its appropriate workbook sheet."""
     workbook = pd.ExcelFile(workbook_path)
-    registry = RegistryClient(workbook_path.with_name("metadata_registry.json"))
+    registry = RegistryClient(registry_path)
     constraints = pd.read_excel(workbook, sheet_name="constraints")
     errors: list[dict[str, Any]] = []
     sheet_validators = {
@@ -86,7 +99,7 @@ def run_all_validators(workbook_path: Path) -> list[dict[str, Any]]:
     for sheet_name, validators in sheet_validators.items():
         data = pd.read_excel(workbook, sheet_name=sheet_name)
         for validator in validators:
-            errors.extend(_run_validator(validator, data, sheet_name, registry, constraints))
+            errors.extend(_run_validator(validator, data, sheet_name, registry, constraints, state))
 
     detail = pd.read_excel(workbook, sheet_name="Table Detail")
     glossary = pd.read_excel(workbook, sheet_name="Glossary")
@@ -124,13 +137,29 @@ def generate_report(
     for sheet_name, rows in errors_by_sheet.items():
         worksheet = workbook[sheet_name]
         error_code_column = _worksheet_column(worksheet, "Error Codes") or worksheet.max_column + 1
-        description_column = _worksheet_column(worksheet, "Error Description") or worksheet.max_column + 2
+        description_column = _worksheet_column(worksheet, "Error Description") or error_code_column + 1
+        suggestion_column = _worksheet_column(worksheet, "Suggestion") or description_column + 1
+        similarity_column = _worksheet_column(worksheet, "Suggestion Similarity (%)") or suggestion_column + 1
         worksheet.cell(1, error_code_column, "Error Codes")
         worksheet.cell(1, description_column, "Error Description")
+        worksheet.cell(1, suggestion_column, "Suggestion")
+        worksheet.cell(1, similarity_column, "Suggestion Similarity (%)")
         for row_index, row_errors in rows.items():
             excel_row = row_index + 2
             worksheet.cell(excel_row, error_code_column, ";".join(get_error_code(error) for error in row_errors))
-            worksheet.cell(excel_row, description_column, ";".join(error["message"] for error in row_errors))
+            worksheet.cell(
+                excel_row,
+                description_column,
+                ";".join(format_error_description(error) for error in row_errors),
+            )
+            suggestions = [error.get("suggestion") for error in row_errors if error.get("suggestion")]
+            scores = [error.get("suggestion_score") for error in row_errors if error.get("suggestion_score") is not None]
+            worksheet.cell(excel_row, suggestion_column, ";".join(suggestions) or None)
+            worksheet.cell(
+                excel_row,
+                similarity_column,
+                ";".join(f"{score * 100:.2f}%" for score in scores) or None,
+            )
             for error in row_errors:
                 column = _worksheet_column(worksheet, str(error["column"]))
                 if column is None:

@@ -6,6 +6,7 @@ import pandas as pd
 
 from src.database_client import RegistryClient
 from src.report import generate_report, run_all_validators
+from src.state import load_state
 from src.validators import (
     validate_completeness,
     validate_cross_domain_joins,
@@ -78,9 +79,11 @@ def ingest_glossary(glossary: pd.DataFrame, registry: RegistryClient) -> None:
 
 def main() -> None:
     """Run validation, write a report, and ingest only when no errors exist."""
-    workbook_path = Path(__file__).with_name("template.xlsx")
+    workbook_path = Path(__file__).with_name("mixed.xlsx")
     output_path = Path(__file__).with_name("validation_report.xlsx")
-    errors = run_all_validators(workbook_path)
+    state = load_state(Path(__file__).with_name("state.json"))
+    registry_path = Path(__file__).with_name("metadata_registry.json")
+    errors = run_all_validators(workbook_path, state, registry_path)
     for error in errors:
         print(error)
 
@@ -89,7 +92,7 @@ def main() -> None:
         return
 
     workbook = pd.ExcelFile(workbook_path)
-    registry = RegistryClient(Path(__file__).with_name("metadata_registry.json"))
+    registry = RegistryClient(registry_path)
     detail = pd.read_excel(workbook, sheet_name="Table Detail")
     table_list = pd.read_excel(workbook, sheet_name="Table List")
     ingest(detail, registry, table_list)

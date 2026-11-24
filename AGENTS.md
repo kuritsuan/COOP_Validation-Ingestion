@@ -32,7 +32,7 @@ The current objective is to implement the remaining capabilities of the validati
 2. Approved Domain / Module Validation (reference list)
 3. Dependency Validation (cycle detection via DFS)
 4. Cross-Domain Join Rules by Tier (T3 restricted, T4 allowed)
-5. Existence Checks against Metadata (OpenMetadata API)
+5. Existence Checks against Metadata
 6. Completeness Checks (mandatory fields)
 7. Glossary Term Uniqueness per Domain
 8. Data Dictionary Consistency within Domain
@@ -88,7 +88,7 @@ The Excel template contains three independent domain levels: `L1 Domain`, `L2 Do
 
 - **Cross-domain joins:** A join is cross-domain if any of the three levels (L1, L2, or L3) differs between the two tables. Only T4 tables are allowed to join across domains.
 - **Domain validation:** Each level should be checked independently against approved lists.
-- **Glossary uniqueness and data dictionary consistency:** These functions are not yet implemented. They are placeholders and should be left as-is for now.
+- **Glossary uniqueness and data dictionary consistency:** These functions compare glossary and table-detail values using the documented domain rules.
 
 When writing tests, always include cases where L1, L2, and L3 differ independently. Do not assume that L2 must equal L1 or L3.
 
@@ -124,4 +124,16 @@ When writing tests, always include cases where L1, L2, and L3 differ independent
 - Errors use codes `N01`, `D01`, `DEP01`, `X01`, `EX01`, `C01`, `G01`, and `DD01` for naming, domain, dependency, cross-domain, existence, completeness, glossary, and data-dictionary issues.
 - Error cells are highlighted red; warning cells are highlighted yellow.
 - Affected worksheets receive `Error Codes` and `Error Description` columns, with multiple messages joined by `;`.
+
+## Dynamic Validation State
+
+- `state.json` stores approved domains, approved modules, tier dependency rules, cross-domain allowed tiers, and the fuzzy-match threshold.
+- `ValidationState` in `src/state.py` validates and normalizes this configuration.
+- Validators should receive policy state explicitly instead of importing hardcoded policy constants.
+
+## Fuzzy Lineage Matching
+
+- `src/fuzzy.py` implements normalized Levenshtein similarity without an external fuzzy-matching dependency.
+- Missing Lineage references are compared against current-file tables and registry tables.
+- A match at or above `fuzzy_match_threshold` is included as a suggestion on the EX01 error; validation never auto-corrects the reference.
 
