@@ -316,6 +316,19 @@ already been ingested. Existence validation checks only the semicolon-separated
 or in this registry. `main.py` updates the registry only after the complete
 validation run contains no errors; `validate_existence` never writes to it.
 
+## Semantic Suggestions
+
+Semantic suggestions are an advisory layer for matching fields to existing
+glossary entries. The provider-neutral API lives in `src/semantic.py` and uses
+cosine similarity over embeddings. The current implementation includes an
+offline `FakeSemanticProvider` for tests; it does not require a model download
+or network access.
+
+Suggestions are filtered by glossary domain and suppressed when the score is
+below `semantic_match_threshold` or when the best and second-best candidates
+are too close according to `semantic_min_margin`. Suggestions require human
+approval and do not modify validators, workbooks, state, or the registry.
+
 ## Project Structure
 
 ```text

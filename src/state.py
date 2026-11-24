@@ -15,6 +15,8 @@ class ValidationState:
     tier_dependency_rules: dict[int, frozenset[int]]
     cross_domain_allowed_tiers: frozenset[int]
     fuzzy_match_threshold: float
+    semantic_match_threshold: float = 0.85
+    semantic_min_margin: float = 0.05
 
 
 def _string_set(payload: Any, name: str) -> frozenset[str]:
@@ -59,6 +61,12 @@ def load_state(path: str | Path) -> ValidationState:
     threshold = payload["fuzzy_match_threshold"]
     if not isinstance(threshold, (int, float)) or not 0.0 <= threshold <= 1.0:
         raise ValueError("fuzzy_match_threshold must be between 0.0 and 1.0")
+    semantic_threshold = payload.get("semantic_match_threshold", 0.85)
+    semantic_margin = payload.get("semantic_min_margin", 0.05)
+    if not isinstance(semantic_threshold, (int, float)) or not 0.0 <= semantic_threshold <= 1.0:
+        raise ValueError("semantic_match_threshold must be between 0.0 and 1.0")
+    if not isinstance(semantic_margin, (int, float)) or not 0.0 <= semantic_margin <= 1.0:
+        raise ValueError("semantic_min_margin must be between 0.0 and 1.0")
     allowed_tiers = payload["cross_domain_allowed_tiers"]
     if not isinstance(allowed_tiers, list) or not all(isinstance(value, int) for value in allowed_tiers):
         raise ValueError("cross_domain_allowed_tiers must be a list of integers")
@@ -69,4 +77,6 @@ def load_state(path: str | Path) -> ValidationState:
         tier_dependency_rules=_tier_rules(payload["tier_dependency_rules"]),
         cross_domain_allowed_tiers=frozenset(allowed_tiers),
         fuzzy_match_threshold=float(threshold),
+        semantic_match_threshold=float(semantic_threshold),
+        semantic_min_margin=float(semantic_margin),
     )

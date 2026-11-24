@@ -18,5 +18,7 @@
     "4": [1, 2, 3]
   },
   "cross_domain_allowed_tiers": [4],
-  "fuzzy_match_threshold": 0.8
+  "fuzzy_match_threshold": 0.8,
+  "semantic_match_threshold": 0.85,
+  "semantic_min_margin": 0.05
 }
