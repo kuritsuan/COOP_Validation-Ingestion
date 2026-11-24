@@ -1,6 +1,7 @@
 """Validation aggregation and Excel report generation."""
 
 from collections import defaultdict
+from collections import Counter
 from pathlib import Path
 from typing import Any, Callable
 
@@ -166,5 +167,31 @@ def generate_report(
                     continue
                 fill = WARNING_FILL if error.get("severity") == "warning" else ERROR_FILL
                 worksheet.cell(excel_row, column).fill = fill
+
+    summary = workbook.create_sheet("Validation Summary")
+    summary.append(["Metric", "Value"])
+    summary.append(["Status", "PASS" if not errors else "FAIL"])
+    summary.append(["Total Errors", sum(error.get("severity") == "error" for error in errors)])
+    summary.append(["Total Warnings", sum(error.get("severity") == "warning" for error in errors)])
+    summary.append([])
+    summary.append(["Error Code", "Count"])
+    for code, count in sorted(Counter(get_error_code(error) for error in errors).items()):
+        summary.append([code, count])
+    summary.append([])
+    summary.append(["Sheet", "Count"])
+    for sheet_name, count in sorted(Counter(error["sheet"] for error in errors).items()):
+        summary.append([sheet_name, count])
+    summary.append([])
+    summary.append(["Suggestion", "Similarity (%)", "Sheet", "Row"])
+    for error in errors:
+        if error.get("suggestion"):
+            summary.append(
+                [
+                    error["suggestion"],
+                    f"{error.get('suggestion_score', 0) * 100:.2f}%",
+                    error["sheet"],
+                    int(error["row"]) + 2,
+                ]
+            )
 
     workbook.save(output_path)

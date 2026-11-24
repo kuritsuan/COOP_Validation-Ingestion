@@ -124,6 +124,7 @@ When writing tests, always include cases where L1, L2, and L3 differ independent
 - Errors use codes `N01`, `D01`, `DEP01`, `X01`, `EX01`, `C01`, `G01`, and `DD01` for naming, domain, dependency, cross-domain, existence, completeness, glossary, and data-dictionary issues.
 - Error cells are highlighted red; warning cells are highlighted yellow.
 - Affected worksheets receive `Error Codes` and `Error Description` columns, with multiple messages joined by `;`.
+- Reports also include a `Validation Summary` worksheet with status, severity totals, error-code counts, worksheet counts, and fuzzy suggestions.
 
 ## Dynamic Validation State
 

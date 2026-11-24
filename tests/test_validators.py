@@ -739,3 +739,5 @@ def test_generate_report_highlights_and_adds_error_columns(tmp_path):
     ]
     assert "sales_orders_t1" in suggestions
     assert any(value and value.endswith("%") for value in similarities)
+    assert workbook["Validation Summary"]["B2"].value == "FAIL"
+    assert workbook["Validation Summary"]["B3"].value > 0

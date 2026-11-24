@@ -28,11 +28,17 @@ On Windows, activate the environment with:
 
 ## Run the Validator
 
-Place the Excel model to validate at the project root as `template.xlsx`, then
-run:
+Run the end-to-end example against the root-level mixed workbook:
 
 ```bash
 python main.py
+```
+
+For another workbook or output location:
+
+```bash
+python main.py --input path/to/model.xlsx --output path/to/validation_report.xlsx \
+	--state state.json --registry metadata_registry.json
 ```
 
 The runner reads every worksheet and prints the result from each validator.
@@ -45,6 +51,10 @@ The expected worksheet names are:
 
 The naming, domain/module, and completeness validators are implemented. The
 remaining validators are currently placeholders and return empty lists.
+
+The generated report includes a `Validation Summary` worksheet with overall
+status, severity totals, counts by error code and worksheet, and fuzzy-match
+suggestions.
 
 ## Naming Convention Validation
 
