@@ -705,9 +705,9 @@ def test_run_all_validators_collects_mixed_fixture_errors(tmp_path):
 
 
 def test_generate_report_highlights_and_adds_error_columns(tmp_path):
-    workbook_path = tmp_path / "invalid_mixed.xlsx"
+    workbook_path = tmp_path / "mixed.xlsx"
     output_path = tmp_path / "validation_report.xlsx"
-    shutil.copy(FIXTURES / "invalid_mixed.xlsx", workbook_path)
+    shutil.copy(Path(__file__).parents[1] / "mixed.xlsx", workbook_path)
     errors = run_all_validators(workbook_path, STATE, tmp_path / "metadata_registry.json")
     generate_report(workbook_path, errors, output_path)
 
@@ -725,3 +725,10 @@ def test_generate_report_highlights_and_adds_error_columns(tmp_path):
         for row in worksheet.iter_rows()
         for cell in row
     )
+    table_list = workbook["Table List"]
+    headers = {cell.value: cell.column for cell in table_list[1]}
+    descriptions = [
+        table_list.cell(row, headers["Error Description"]).value
+        for row in range(2, table_list.max_row + 1)
+    ]
+    assert any("Suggestion: sales_orders_t1" in (description or "") for description in descriptions)

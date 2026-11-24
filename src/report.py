@@ -46,6 +46,15 @@ def get_error_code(error: dict[str, Any]) -> str:
     return str(error.get("error_code", ""))
 
 
+def format_error_description(error: dict[str, Any]) -> str:
+    """Format an error message with an optional fuzzy-match suggestion."""
+    message = str(error["message"])
+    suggestion = error.get("suggestion")
+    if suggestion:
+        return f"{message}. Suggestion: {suggestion}"
+    return message
+
+
 def _run_validator(
     validator: Callable[..., list[dict[str, Any]]],
     data: pd.DataFrame,
@@ -138,7 +147,11 @@ def generate_report(
         for row_index, row_errors in rows.items():
             excel_row = row_index + 2
             worksheet.cell(excel_row, error_code_column, ";".join(get_error_code(error) for error in row_errors))
-            worksheet.cell(excel_row, description_column, ";".join(error["message"] for error in row_errors))
+            worksheet.cell(
+                excel_row,
+                description_column,
+                ";".join(format_error_description(error) for error in row_errors),
+            )
             for error in row_errors:
                 column = _worksheet_column(worksheet, str(error["column"]))
                 if column is None:
