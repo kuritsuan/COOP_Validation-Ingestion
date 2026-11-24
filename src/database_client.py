@@ -69,6 +69,10 @@ class RegistryClient(DatabaseClient):
         """Return whether ``table_name`` is already in the metadata registry."""
         return table_name in self.tables
 
+    def all_table_names(self) -> set[str]:
+        """Return all table names currently stored in the registry."""
+        return set(self.tables)
+
     def column_exists(self, table_name: str, column_name: str) -> bool:
         """Return whether ``column_name`` is registered on ``table_name``."""
         return column_name in self.tables.get(table_name, set())

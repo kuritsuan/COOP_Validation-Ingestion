@@ -7,6 +7,8 @@ import networkx as nx
 import pandas as pd
 
 from src.database_client import RegistryClient
+from src.fuzzy import best_match
+from src.state import ValidationState
 
 ValidationResult = list[dict[str, Any]]
 SNAKE_CASE_PATTERN = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")
@@ -15,24 +17,10 @@ NAMING_COLUMNS = {
     "field_name": ("field_name", "Field Name"),
     "module": ("module", "Module"),
 }
-# Placeholder reference data until the client provides the authoritative lists.
-APPROVED_DOMAINS = {
-    "sales",
-    "catalog",
-    "operations",
-    "finance",
-}
-APPROVED_MODULES = {
-    "sales_data",
-    "product_catalog",
-    "operations_data",
-    "finance_data",
-}
 DOMAIN_COLUMNS = (
     "domain",
     "Domain",
     "Domain Name",
-    "Glossary Domain",
     "L1 Domain",
     "L2 Domain",
     "L3 Domain",
@@ -42,15 +30,6 @@ MODULE_COLUMNS = ("module", "Module")
 DEPENDENCY_COLUMNS = (
     "Lineage",
 )
-# Cross-domain joins are allowed only for tier 4 tables; same-domain joins are unrestricted.
-CROSS_DOMAIN_ALLOWED_TIERS = {4}
-# A dependency must point to a lower-numbered tier. Tier 3 may depend on tier 3.
-TIER_DEPENDENCY_RULES = {
-    1: set(),
-    2: {1},
-    3: {1, 2, 3},
-    4: {1, 2, 3},
-}
 CONSTRAINT_TABLE_COLUMNS = {
     "t_table_list": "Table List",
     "t_table_detail": "Table Detail",
@@ -101,18 +80,18 @@ def validate_naming_convention(data: pd.DataFrame) -> ValidationResult:
     return errors
 
 
-def validate_domain(data: pd.DataFrame) -> ValidationResult:
+def validate_domain(data: pd.DataFrame, state: ValidationState) -> ValidationResult:
     """Validate that domains and modules are approved for the data model."""
     errors: ValidationResult = []
 
-    columns_to_validate = [(column, column, APPROVED_DOMAINS) for column in DOMAIN_LEVELS]
+    columns_to_validate = [(column, column, state.approved_domains) for column in DOMAIN_LEVELS]
     columns_to_validate.extend(
-        (column, "domain", APPROVED_DOMAINS)
+        (column, "domain", state.approved_domains)
         for column in DOMAIN_COLUMNS
         if column not in DOMAIN_LEVELS
     )
     columns_to_validate.extend(
-        (column, "module", APPROVED_MODULES) for column in MODULE_COLUMNS
+        (column, "module", state.approved_modules) for column in MODULE_COLUMNS
     )
     for column, result_column, approved_values in columns_to_validate:
         if column not in data.columns:
@@ -135,7 +114,7 @@ def validate_domain(data: pd.DataFrame) -> ValidationResult:
     return errors
 
 
-def validate_dependencies(data: pd.DataFrame) -> ValidationResult:
+def validate_dependencies(data: pd.DataFrame, state: ValidationState) -> ValidationResult:
     """Validate tier direction and cycles in the table dependency graph."""
     errors: ValidationResult = []
     table_column = next((column for column in ("Table Name", "table_name") if column in data.columns), None)
@@ -179,7 +158,7 @@ def validate_dependencies(data: pd.DataFrame) -> ValidationResult:
     for table_name, dependency, row_index, column, raw_value in edges:
         table_tier = table_tiers.get(table_name)
         dependency_tier = table_tiers.get(dependency)
-        allowed_tiers = TIER_DEPENDENCY_RULES.get(table_tier)
+        allowed_tiers = state.tier_dependency_rules.get(table_tier)
         if allowed_tiers is None or dependency_tier is None or dependency_tier in allowed_tiers:
             continue
         errors.append(
@@ -214,7 +193,7 @@ def validate_dependencies(data: pd.DataFrame) -> ValidationResult:
     return errors
 
 
-def validate_cross_domain_joins(data: pd.DataFrame) -> ValidationResult:
+def validate_cross_domain_joins(data: pd.DataFrame, state: ValidationState) -> ValidationResult:
     """Validate tier restrictions for cross-domain Lineage references."""
     errors: ValidationResult = []
     table_column = next(
@@ -258,7 +237,7 @@ def validate_cross_domain_joins(data: pd.DataFrame) -> ValidationResult:
             dependency_domain = table_domains.get(dependency)
             if dependency_domain is None or dependency_domain == table_domain:
                 continue
-            if table_tier in CROSS_DOMAIN_ALLOWED_TIERS:
+            if table_tier in state.cross_domain_allowed_tiers:
                 continue
             errors.append(
                 {
@@ -277,7 +256,11 @@ def validate_cross_domain_joins(data: pd.DataFrame) -> ValidationResult:
     return errors
 
 
-def validate_existence(data: pd.DataFrame, registry: RegistryClient) -> ValidationResult:
+def validate_existence(
+    data: pd.DataFrame,
+    registry: RegistryClient,
+    state: ValidationState,
+) -> ValidationResult:
     """Validate Lineage references against the current file and registry."""
     errors: ValidationResult = []
     table_column = next(
@@ -298,8 +281,7 @@ def validate_existence(data: pd.DataFrame, registry: RegistryClient) -> Validati
             dependency = dependency.strip()
             if not dependency or dependency in defined_tables or registry.table_exists(dependency):
                 continue
-            errors.append(
-                {
+            error = {
                     "row": row_index,
                     "column": lineage_column,
                     "value": dependency,
@@ -310,7 +292,14 @@ def validate_existence(data: pd.DataFrame, registry: RegistryClient) -> Validati
                         "or the metadata registry"
                     ),
                 }
+            match = best_match(
+                dependency,
+                defined_tables | registry.all_table_names(),
+                state.fuzzy_match_threshold,
             )
+            if match is not None:
+                error["suggestion"] = match.value
+            errors.append(error)
 
     return errors
 
