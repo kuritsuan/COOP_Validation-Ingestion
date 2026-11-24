@@ -299,6 +299,7 @@ def validate_existence(
             )
             if match is not None:
                 error["suggestion"] = match.value
+                error["suggestion_score"] = match.score
             errors.append(error)
 
     return errors

@@ -47,12 +47,8 @@ def get_error_code(error: dict[str, Any]) -> str:
 
 
 def format_error_description(error: dict[str, Any]) -> str:
-    """Format an error message with an optional fuzzy-match suggestion."""
-    message = str(error["message"])
-    suggestion = error.get("suggestion")
-    if suggestion:
-        return f"{message}. Suggestion: {suggestion}"
-    return message
+    """Format the base validation message for the report."""
+    return str(error["message"])
 
 
 def _run_validator(
@@ -142,8 +138,12 @@ def generate_report(
         worksheet = workbook[sheet_name]
         error_code_column = _worksheet_column(worksheet, "Error Codes") or worksheet.max_column + 1
         description_column = _worksheet_column(worksheet, "Error Description") or error_code_column + 1
+        suggestion_column = _worksheet_column(worksheet, "Suggestion") or description_column + 1
+        similarity_column = _worksheet_column(worksheet, "Suggestion Similarity (%)") or suggestion_column + 1
         worksheet.cell(1, error_code_column, "Error Codes")
         worksheet.cell(1, description_column, "Error Description")
+        worksheet.cell(1, suggestion_column, "Suggestion")
+        worksheet.cell(1, similarity_column, "Suggestion Similarity (%)")
         for row_index, row_errors in rows.items():
             excel_row = row_index + 2
             worksheet.cell(excel_row, error_code_column, ";".join(get_error_code(error) for error in row_errors))
@@ -151,6 +151,14 @@ def generate_report(
                 excel_row,
                 description_column,
                 ";".join(format_error_description(error) for error in row_errors),
+            )
+            suggestions = [error.get("suggestion") for error in row_errors if error.get("suggestion")]
+            scores = [error.get("suggestion_score") for error in row_errors if error.get("suggestion_score") is not None]
+            worksheet.cell(excel_row, suggestion_column, ";".join(suggestions) or None)
+            worksheet.cell(
+                excel_row,
+                similarity_column,
+                ";".join(f"{score * 100:.2f}%" for score in scores) or None,
             )
             for error in row_errors:
                 column = _worksheet_column(worksheet, str(error["column"]))

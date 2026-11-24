@@ -719,6 +719,8 @@ def test_generate_report_highlights_and_adds_error_columns(tmp_path):
         headers = [cell.value for cell in worksheet[1]]
         assert "Error Codes" in headers
         assert "Error Description" in headers
+        assert "Suggestion" in headers
+        assert "Suggestion Similarity (%)" in headers
     assert any(
         cell.fill.fgColor.rgb in {"00FFC7CE", "00FFEB9C"}
         for worksheet in workbook.worksheets
@@ -727,8 +729,13 @@ def test_generate_report_highlights_and_adds_error_columns(tmp_path):
     )
     table_list = workbook["Table List"]
     headers = {cell.value: cell.column for cell in table_list[1]}
-    descriptions = [
-        table_list.cell(row, headers["Error Description"]).value
+    suggestions = [
+        table_list.cell(row, headers["Suggestion"]).value
         for row in range(2, table_list.max_row + 1)
     ]
-    assert any("Suggestion: sales_orders_t1" in (description or "") for description in descriptions)
+    similarities = [
+        table_list.cell(row, headers["Suggestion Similarity (%)"]).value
+        for row in range(2, table_list.max_row + 1)
+    ]
+    assert "sales_orders_t1" in suggestions
+    assert any(value and value.endswith("%") for value in similarities)
