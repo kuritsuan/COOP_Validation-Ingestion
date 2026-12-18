@@ -286,6 +286,47 @@ def test_validate_dependencies_tags_every_table_in_a_cycle():
     assert all("circular dependency" in result["message"] for result in cycle_results)
 
 
+def test_validate_dependencies_detects_column_level_cycle():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["schema.table_a", "schema.table_b", "schema.table_a"],
+            "Field Name": ["field_x", "field_y", "other_field"],
+            "Tier": [3, 3, 3],
+            "Lineage": ["schema.table_b.field_y", "schema.table_a.field_x", None],
+        }
+    )
+    original = data.copy(deep=True)
+
+    errors = validate_dependencies(data, STATE)
+
+    assert len(errors) == 2
+    assert {error["row"] for error in errors} == {0, 1}
+    assert {error["value"] for error in errors} == {"schema.table_a", "schema.table_b"}
+    assert all(error["error_code"] == "DEP01" for error in errors)
+    assert all(error["column"] == "Table Name" for error in errors)
+    assert all("circular dependency" in error["message"] for error in errors)
+    pd.testing.assert_frame_equal(data, original)
+
+
+def test_validate_dependencies_resolves_table_level_lineage_to_detail_nodes():
+    data = pd.DataFrame(
+        {
+            "Table Name": ["schema.table_a", "schema.table_b", "schema.table_b"],
+            "Field Name": ["field_x", "field_y", "field_z"],
+            "Tier": [3, 4, 4],
+            "Lineage": ["schema.table_b", "schema.table_a.field_x", None],
+        }
+    )
+
+    errors = validate_dependencies(data, STATE)
+
+    tier_errors = [error for error in errors if "cannot depend on" in error["message"]]
+    assert len(tier_errors) == 1
+    assert tier_errors[0]["message"] == "schema.table_a (tier 3) cannot depend on schema.table_b (tier 4)"
+    cycle_errors = [error for error in errors if "circular dependency" in error["message"]]
+    assert {error["row"] for error in cycle_errors} == {0, 1}
+
+
 def test_validate_dependencies_skips_empty_dependency_values():
     data = pd.DataFrame(
         {

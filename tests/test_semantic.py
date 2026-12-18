@@ -79,3 +79,36 @@ def test_suggest_glossary_match_suppresses_ambiguous_candidates():
 def test_suggest_glossary_match_handles_empty_glossary():
     glossary = pd.DataFrame(columns=["Business Term", "Description", "Glossary Domain"])
     assert suggest_glossary_match("client_id", "Identifier", glossary, FakeSemanticProvider({})) is None
+
+
+def test_semantic_candidate_cache_preserves_results_and_avoids_reembedding():
+    glossary = pd.DataFrame({
+        "Business Term": ["Customer Identifier", "Trade Identifier"],
+        "Description": ["Customer id", "Trade id"],
+        "Glossary Domain": ["sales", "sales"],
+    })
+    query = "Field: client_id\nDescription: identifier"
+    customer = "Field: Customer Identifier\nDescription: Customer id"
+    trade = "Field: Trade Identifier\nDescription: Trade id"
+
+    class CountingProvider(FakeSemanticProvider):
+        def __init__(self):
+            super().__init__({query: [1.0, 0.0], customer: [1.0, 0.0], trade: [0.0, 1.0]})
+            self.calls = []
+
+        def embed(self, text):
+            self.calls.append(text)
+            return super().embed(text)
+
+    provider = CountingProvider()
+    uncached = suggest_glossary_match("client_id", "identifier", glossary, provider)
+    provider.calls.clear()
+    cache = {}
+    first = suggest_glossary_match("client_id", "identifier", glossary, provider, vector_cache=cache)
+    assert provider.calls == [query, customer, trade]
+    provider.calls.clear()
+    second = suggest_glossary_match("client_id", "identifier", glossary, provider, vector_cache=cache)
+
+    assert uncached == first == second
+    assert provider.calls == [query]
+    assert set(cache) == {customer, trade}

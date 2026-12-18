@@ -57,15 +57,23 @@ def best_match(
 
     Ties are resolved lexically by the original candidate value so results are
     deterministic regardless of set iteration order.
+
+    Edit distance is at least the difference in normalized string lengths, so
+    similarity cannot exceed 1 - abs(len(left) - len(right)) / max(len(left),
+    len(right)). Candidates below the threshold by this bound are skipped.
     """
     if not candidate.strip():
         return None
+    candidate_length = len(_normalize(candidate))
     matches = [
         Match(value=name, score=similarity(candidate, name))
         for name in set(known_names)
         if name.strip()
+        and 1.0 - abs(candidate_length - len(_normalize(name)))
+        / max(candidate_length, len(_normalize(name))) >= threshold
     ]
     if not matches:
         return None
+    
     best = min(matches, key=lambda match: (-match.score, match.value))
     return best if best.score >= threshold else None

@@ -115,26 +115,37 @@ def validate_domain(data: pd.DataFrame, state: ValidationState) -> ValidationRes
 
 
 def validate_dependencies(data: pd.DataFrame, state: ValidationState) -> ValidationResult:
-    """Validate tier direction and cycles in the table dependency graph."""
+    """Validate tier direction and cycles in table or field dependency graphs."""
     errors: ValidationResult = []
     table_column = next((column for column in ("Table Name", "table_name") if column in data.columns), None)
     tier_column = next((column for column in ("Tier", "tier") if column in data.columns), None)
+    field_column = next((column for column in ("Field Name", "field_name") if column in data.columns), None)
     if table_column is None:
         return errors
 
-    table_rows = {
-        value: row_index
-        for row_index, value in data[table_column].items()
-        if not _is_empty(value)
-    }
-    table_tiers = {
-        value: data.at[row_index, tier_column]
-        for value, row_index in table_rows.items()
-        if tier_column is not None and not _is_empty(data.at[row_index, tier_column])
-    }
+    node_rows = {}
+    node_tables = {}
+    table_nodes = {}
+    table_tiers = {}
+    for row_index, table_name in data[table_column].items():
+        if _is_empty(table_name):
+            continue
+        if tier_column is not None and not _is_empty(data.at[row_index, tier_column]):
+            table_tiers[table_name] = data.at[row_index, tier_column]
+        if field_column is not None:
+            field_name = data.at[row_index, field_column]
+            if _is_empty(field_name):
+                continue
+            node_name = f"{table_name}.{field_name}"
+        else:
+            node_name = table_name
+        node_rows[node_name] = row_index
+        node_tables[node_name] = table_name
+        table_nodes.setdefault(table_name, set()).add(node_name)
+
     graph = nx.DiGraph()
-    graph.add_nodes_from(table_rows)
-    edges: list[tuple[str, str, int, str, str]] = []
+    graph.add_nodes_from(node_rows)
+    edges = []
 
     for column in DEPENDENCY_COLUMNS:
         if column not in data.columns:
@@ -145,14 +156,29 @@ def validate_dependencies(data: pd.DataFrame, state: ValidationState) -> Validat
             table_name = data.at[row_index, table_column]
             if _is_empty(table_name):
                 continue
-            references = [
-                dependency.strip()
-                for dependency in str(raw_value).split(";")
-                if dependency.strip() in table_rows and dependency.strip() != table_name
-            ]
-            for dependency in references:
-                graph.add_edge(table_name, dependency)
-                edges.append((table_name, dependency, row_index, column, raw_value))
+            if field_column is not None:
+                field_name = data.at[row_index, field_column]
+                if _is_empty(field_name):
+                    continue
+                node_name = f"{table_name}.{field_name}"
+            else:
+                node_name = table_name
+            for reference in str(raw_value).split(";"):
+                reference = reference.strip()
+                if not reference:
+                    continue
+                if reference in node_rows:
+                    dependencies = {reference}
+                else:
+                    dependencies = table_nodes.get(reference, set())
+                dependency_tables = set()
+                for dependency in dependencies:
+                    if field_column is None and dependency == node_name:
+                        continue
+                    graph.add_edge(node_name, dependency)
+                    dependency_tables.add(node_tables[dependency])
+                for dependency_table in dependency_tables:
+                    edges.append((table_name, dependency_table, row_index, column, raw_value))
 
     # Pass 1: every dependency must be in an allowed lower tier.
     for table_name, dependency, row_index, column, raw_value in edges:
@@ -177,8 +203,9 @@ def validate_dependencies(data: pd.DataFrame, state: ValidationState) -> Validat
 
     # Pass 2: tag every table participating in any directed cycle.
     cycle_tables = {table for cycle in nx.simple_cycles(graph) for table in cycle}
-    for table_name in cycle_tables:
-        row_index = table_rows[table_name]
+    for node_name in cycle_tables:
+        row_index = node_rows[node_name]
+        table_name = node_tables[node_name]
         errors.append(
             {
                 "row": row_index,
@@ -186,7 +213,7 @@ def validate_dependencies(data: pd.DataFrame, state: ValidationState) -> Validat
                 "value": table_name,
                 "severity": "error",
                 "error_code": "DEP01",
-                "message": f"{table_name} participates in a circular dependency",
+                "message": f"{node_name} participates in a circular dependency",
             }
         )
 
@@ -495,3 +522,7 @@ def validate_data_dictionary_consistency(
                 if not _same_value(actual, expected):
                     errors.append(_consistency_error(row_index, column, actual, field_name, domain, expected))
     return errors
+
+
+
+

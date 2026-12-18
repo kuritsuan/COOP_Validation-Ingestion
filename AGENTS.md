@@ -138,6 +138,10 @@ When writing tests, always include cases where L1, L2, and L3 differ independent
 - Missing Lineage references are compared against current-file tables and registry tables.
 - A match at or above `fuzzy_match_threshold` is included as a suggestion on the EX01 error; validation never auto-corrects the reference.
 
+### Conservative Length Filter
+
+- `best_match` skips a candidate only when the normalized length difference bounds its maximum similarity below the configured threshold. This preserves all eligible matches and tie-breaking.
+
 ## Semantic Suggestions
 
 - Semantic matching is advisory enrichment and does not replace deterministic validation.
@@ -145,4 +149,8 @@ When writing tests, always include cases where L1, L2, and L3 differ independent
 - Suggestions compare field names and descriptions against eligible glossary entries using cosine similarity.
 - Suggestions are suppressed below `semantic_match_threshold` or when the top-two score margin is below `semantic_min_margin`.
 - Semantic suggestions require human approval and never mutate the workbook, state, or registry automatically.
+
+### Optional Vector Cache
+
+- `suggest_glossary_match` accepts an opt-in caller-owned `vector_cache` for candidate embeddings; omit it for uncached behavior. Scope each cache to the embedding provider and model that produced its vectors.
 

@@ -61,12 +61,14 @@ def suggest_glossary_match(
     threshold: float = 0.85,
     min_margin: float = 0.05,
     glossary_domain: str | None = None,
+    vector_cache: dict[str, list[float]] | None = None,
 ) -> SemanticSuggestion | None:
     """Return an advisory semantic match from the existing glossary.
 
     Candidates are filtered to the requested combined glossary domain when one
     is supplied. A result is suppressed when it is below threshold or too close
     to the runner-up to be considered unambiguous.
+    A caller-provided cache reuses candidate embeddings across calls.
     """
     required_columns = {"Business Term", "Description", "Glossary Domain"}
     if not required_columns.issubset(glossary.columns) or not field_name.strip():
@@ -79,7 +81,13 @@ def suggest_glossary_match(
     scored: list[tuple[float, int, pd.Series]] = []
     for index, row in candidates.iterrows():
         candidate_text = _candidate_text(str(row["Business Term"]), str(row["Description"]))
-        score = cosine_similarity(query_vector, provider.embed(candidate_text))
+        if vector_cache is not None:
+            if candidate_text not in vector_cache:
+                vector_cache[candidate_text] = provider.embed(candidate_text)
+            candidate_vector = vector_cache[candidate_text]
+        else:
+            candidate_vector = provider.embed(candidate_text)
+        score = cosine_similarity(query_vector, candidate_vector)
         scored.append((score, int(index), row))
     if not scored:
         return None
