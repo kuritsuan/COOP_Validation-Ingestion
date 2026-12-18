@@ -28,11 +28,17 @@ On Windows, activate the environment with:
 
 ## Run the Validator
 
-Place the Excel model to validate at the project root as `template.xlsx`, then
-run:
+Run the end-to-end example against the root-level mixed workbook:
 
 ```bash
 python main.py
+```
+
+For another workbook or output location:
+
+```bash
+python main.py --input path/to/model.xlsx --output path/to/validation_report.xlsx \
+	--state state.json --registry metadata_registry.json
 ```
 
 The runner reads every worksheet and prints the result from each validator.
@@ -45,6 +51,10 @@ The expected worksheet names are:
 
 The naming, domain/module, and completeness validators are implemented. The
 remaining validators are currently placeholders and return empty lists.
+
+The generated report includes a `Validation Summary` worksheet with overall
+status, severity totals, counts by error code and worksheet, and fuzzy-match
+suggestions.
 
 ## Naming Convention Validation
 
@@ -315,6 +325,19 @@ already been ingested. Existence validation checks only the semicolon-separated
 `Lineage` references and accepts a reference found either in the current file
 or in this registry. `main.py` updates the registry only after the complete
 validation run contains no errors; `validate_existence` never writes to it.
+
+## Semantic Suggestions
+
+Semantic suggestions are an advisory layer for matching fields to existing
+glossary entries. The provider-neutral API lives in `src/semantic.py` and uses
+cosine similarity over embeddings. The current implementation includes an
+offline `FakeSemanticProvider` for tests; it does not require a model download
+or network access.
+
+Suggestions are filtered by glossary domain and suppressed when the score is
+below `semantic_match_threshold` or when the best and second-best candidates
+are too close according to `semantic_min_margin`. Suggestions require human
+approval and do not modify validators, workbooks, state, or the registry.
 
 ## Project Structure
 

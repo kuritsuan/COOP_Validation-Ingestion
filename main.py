@@ -1,5 +1,6 @@
-"""Run all placeholder validators against the Excel model template."""
+"""Run validation, generate a report, and ingest clean workbooks."""
 
+import argparse
 from pathlib import Path
 
 import pandas as pd
@@ -77,12 +78,19 @@ def ingest_glossary(glossary: pd.DataFrame, registry: RegistryClient) -> None:
     registry.save()
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     """Run validation, write a report, and ingest only when no errors exist."""
-    workbook_path = Path(__file__).with_name("mixed.xlsx")
-    output_path = Path(__file__).with_name("validation_report.xlsx")
-    state = load_state(Path(__file__).with_name("state.json"))
-    registry_path = Path(__file__).with_name("metadata_registry.json")
+    parser = argparse.ArgumentParser(description="Validate an Excel data model.")
+    parser.add_argument("--input", type=Path, default=Path(__file__).with_name("mixed.xlsx"))
+    parser.add_argument("--output", type=Path, default=Path(__file__).with_name("validation_report.xlsx"))
+    parser.add_argument("--state", type=Path, default=Path(__file__).with_name("state.json"))
+    parser.add_argument("--registry", type=Path, default=Path(__file__).with_name("metadata_registry.json"))
+    args = parser.parse_args(argv)
+
+    workbook_path = args.input
+    output_path = args.output
+    state = load_state(args.state)
+    registry_path = args.registry
     errors = run_all_validators(workbook_path, state, registry_path)
     for error in errors:
         print(error)
